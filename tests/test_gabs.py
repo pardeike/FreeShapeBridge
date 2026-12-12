@@ -593,6 +593,8 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch, headless):
                 _verify_enclosure(tool, tmp_path)
                 _verify_phone_stand(tool, rpc, tmp_path)
                 _verify_restart(tool, tmp_path)
+                from profile_designs import verify_designs
+                verify_designs(tool, tmp_path, _verify_mesh)
                 status = tool("freeshape_session_status")
                 assert not status["desktop_loaded"] and not status["widgets_loaded"]
                 assert not settings.exists()
@@ -911,7 +913,7 @@ def _verify_batch(tool, rpc, tmp_path):
         assert result["through_verified"]
 
 
-def _verify_mesh(mesh, expected_volume):
+def _verify_mesh(mesh, expected_volume, rel=0):
     from collections import Counter
     from struct import iter_unpack
     import numpy as np
@@ -925,7 +927,7 @@ def _verify_mesh(mesh, expected_volume):
         edges.update([(a, b), (b, c), (c, a)])
         volume += np.dot(a, np.cross(b, c)) / 6
     assert all(n == edges[b, a] == 1 for (a, b), n in edges.items())
-    assert volume == pytest.approx(expected_volume, abs=.001)
+    assert volume == pytest.approx(expected_volume, abs=.001, rel=rel)
 
 
 def _verify_enclosure(tool, tmp_path):

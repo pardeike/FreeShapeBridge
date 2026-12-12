@@ -157,3 +157,39 @@ def sketch(doc, sketch_id):
     if not result.regions:
         data["reason"] = "No closed profile. Check gaps, overlapping edges and construction geometry."
     return data
+
+
+def section(doc, part_ids, plane, offset_mm):
+    """Report actual section curves, independent of the driving sketch."""
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    ids = verification.strings(part_ids, "part IDs")
+    if len(ids) > 2 or plane not in ("Top", "Front", "Right") or not number(offset_mm) or abs(offset_mm) > 1e9:
+        raise ToolError("Choose one or two parts, a standard plane and a numeric offset in mm.")
+    cut = K.std_plane(plane).offset(offset_mm)
+    shapes = []
+    parts = []
+    for pid in ids:
+        edges = K.plane_section(geometry._part(doc, pid).shape, cut)
+        if not edges:
+            raise ToolError(f"No section curves found for {pid}. Check the plane and offset.")
+        if len(edges) > 128:
+            raise ToolError("Section exceeds 128 edges per part. Choose another offset.")
+        curves = []
+        for edge in edges:
+            info = K.edge_info(edge)
+            row = dict(length_mm=info["len"], kind="curve")
+            if "p0" in info:
+                row.update(kind="line", start_mm=info["p0"], end_mm=info["p1"])
+            elif "r" in info:
+                row.update(kind="circular", center_mm=info["center"], radius_mm=info["r"])
+            curves.append(row)
+        parts.append(dict(part_id=pid, curves=curves))
+        shapes.append(K.compound(edges))
+    result = dict(frame="studio", revision=verification.revision(doc), plane=plane,
+                  offset_mm=offset_mm, parts=parts)
+    if len(shapes) == 2:
+        distance = BRepExtrema_DistShapeShape(*shapes)
+        if not distance.IsDone() or not distance.NbSolution() or not number(distance.Value()):
+            raise ToolError("MEASUREMENT_FAILED: Could not measure the section outlines.")
+        result["outline_gap_mm"] = distance.Value()
+    return result

@@ -10,7 +10,7 @@ the `.whl` file from the [latest release](https://github.com/pardeike/FreeShapeB
 Run these commands in the download folder to install the wheel and locate the plugin.
 
 ```sh
-python -m pip install freeshape_bridge-0.2.0-py3-none-any.whl
+python -m pip install freeshape_bridge-1.0.0-py3-none-any.whl
 python -c "from pathlib import Path; import freeshape_bridge as b; print(Path(b.__file__).parent / 'plugin/freeshape_gabs.py')"
 ```
 
@@ -266,7 +266,8 @@ Samples establish clearance only at those poses.
 For a visual check, call `freeshape_geometry_preview` with `document_id`,
 `part_ids`, `view` and a new PNG `filename` in the workspace. The 512 × 512
 preview supports front, right, top and isometric views, up to 16 parts and
-30,000 triangles. It leaves the desktop camera and selection alone.
+30,000 triangles. Colours distinguish parts in selection order. They do not
+represent saved finishes. The preview leaves the desktop camera and selection alone.
 
 For local profiling, set `FREESHAPE_BRIDGE_TIMINGS` to a writable log path.
 Each checked request logs dispatch, computation, measurement and serialization
@@ -289,6 +290,45 @@ Part Studios before saving an assembly.
 The bridge uses the host lifecycle in FreeShape 2.7 and later. This stops the
 listener and disconnects its clients when FreeShape reloads plugins or
 closes. FreeShape 2.6 uses the legacy startup path.
+
+## Editable profiles and lofts
+
+Use `freeshape_feature_profile_solid` to create a solid, add material or
+cut a specific part. Pass the current `document_id`, `if_revision` and a
+`profile` like this one. First define a length variable named `rise`.
+
+```json
+{
+  "plane": "Top",
+  "operation": "new",
+  "sections": [
+    {"offset_mm": 14, "x_mm": 0, "y_mm": 0, "width_mm": 62, "height_mm": 48, "radius_mm": 18},
+    {"offset_mm": "14 mm + #rise / 2", "x_mm": 2, "y_mm": 2, "width_mm": 58, "height_mm": 44, "radius_mm": 16},
+    {"offset_mm": "14 mm + #rise", "x_mm": 8, "y_mm": 8, "width_mm": 46, "height_mm": 32, "radius_mm": 10}
+  ]
+}
+```
+
+Two to six sections at increasing or decreasing offsets make a loft.
+One section needs a positive `depth_mm` and accepts `reverse: true`.
+For `add` or `remove`, include the target `part_id` inside the profile.
+A missed extrusion cut fails before FreeShape can try the other direction.
+Use a measurement after subsequent variable changes. FreeShape rebuilds
+those edits with its native rules.
+
+Top uses XY and offsets toward +Z. Front uses XZ and offsets toward −Y.
+Right uses YZ and offsets toward +X. The coordinates locate the lower
+left of a rectangle or the centre of a circle. For a circle, replace
+width, height and radius with `diameter_mm`. Use `radius_mm: 0` for square
+corners. Coordinates and corner radii are numbers. Other lengths accept
+FreeShape expressions. One Undo removes the entire operation.
+
+To check a fit, call `freeshape_geometry_section` with `document_id`,
+one or two `part_ids`, `plane` and `offset_mm`. Inspect the line endpoints
+and circular centres in studio coordinates. Two parts also return
+`outline_gap_mm`, the minimum distance between their outlines in this
+slice. Nested outlines can enclose overlapping material. Check which
+side contains material before interpreting this as clearance.
 
 ## Circles and cuts
 

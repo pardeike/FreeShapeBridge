@@ -19,6 +19,14 @@ of clearance. The lid still rested on the rim.
 Prefer to see only the result? [Run FreeShape in the background](docs/guide.md#model-without-a-desktop-window)
 and ask your agent to open the saved model when you want to inspect it.
 
+Try a design that needs more than one session.
+
+> Make a rounded earbud case, 62 × 48 × 28 mm. Use two solids with a seam
+> at 14 mm. Loft the lid and save the editable model. Show me a preview.
+
+After restarting, ask your agent to reopen the file, raise only the lid
+by 2 mm and export both parts. [See how the bridge checks the result](docs/capabilities.md#what-the-tests-prove).
+
 ## Get connected
 
 1. [Install GABS and connect it to your agent](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md).

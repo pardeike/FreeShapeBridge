@@ -387,3 +387,51 @@ def test_trial_configuration_baseline_and_exception(monkeypatch):
     assert result["cases"][0]["reason"] == "injected trial failure"
     assert K._VOLUME_CACHE is original and window.selection == ["F1"]
     assert before == (doc._snapshot(), doc._undo, doc._redo, doc.dirty, V.revision(doc))
+
+
+def test_profile_undo_and_rejected_edits(block):
+    from freeshape_bridge import checked, topology
+    window, _, pid = block
+    doc = window.doc
+    before = V.revision(doc)
+    row = dict(x_mm=4, y_mm=4, offset_mm=12, diameter_mm=4)
+    profile = dict(plane="Top", operation="remove", sections=[row], part_id=pid, depth_mm=15)
+    request = dict(document_id=doc.uid, if_revision=before, operation="feature/profile_solid",
+                   args=dict(profile=profile))
+    with pytest.raises(ToolError, match="Cut misses"):
+        checked.apply(window, request)
+    assert V.revision(doc) == before
+    profile["reverse"] = True
+    with pytest.raises(ToolError, match="EXPECTATION_FAILED"):
+        checked.apply(window, dict(request, expect=dict(volume_mm3=8000)))
+    assert V.revision(doc) == before
+    change = checked.apply(window, request)
+    assert len(change["feature_ids"]) == 3 and change["part_id"] == pid
+    doc.undo()
+    assert V.measure(doc)["volume_mm3"] == pytest.approx(8000)
+    assert all(not doc.feature(fid) for fid in change["feature_ids"])
+    with pytest.raises(ToolError, match="No section"):
+        topology.section(doc, [pid], "Top", 42)
+
+
+def test_profile_loft_validation_and_variable_edit(block):
+    from freeshape_bridge import checked
+    window, _, _ = block
+    doc = window.doc
+    driver = tools._variable(doc, "span", "15 mm")
+    row = dict(x_mm=0, y_mm=0, offset_mm=12, width_mm="#span", height_mm=10, radius_mm=2)
+    profile = dict(plane="Top", operation="new", sections=[row, dict(row)])
+    request = dict(document_id=doc.uid, if_revision=V.revision(doc), operation="feature/profile_solid",
+                   args=dict(profile=profile))
+    with pytest.raises(ToolError, match="Order loft"):
+        checked.apply(window, request)
+    row["offset_mm"] = 11
+    row["radius_mm"] = 5
+    with pytest.raises(ToolError, match="radius"):
+        checked.apply(window, request)
+    row["radius_mm"] = 2
+    result = checked.apply(window, request)
+    edit = checked.apply(window, dict(document_id=doc.uid, if_revision=result["revision"],
+                         operation="feature/set_variable",
+                         args=dict(feature_id=driver["feature_id"], expression="60 mm")))
+    assert edit["measurements"]["parts"][-1]["extent_mm"] == pytest.approx([60, 10, 1], abs=1e-5)

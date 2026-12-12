@@ -6,9 +6,10 @@ import json
 from freeshape import document, plugins
 from lib_gab import ToolError
 
-from . import assertions, verification as V
+from . import assertions, profiles, verification as V
 
 OPERATIONS = {
+    "feature/profile_solid": ("profile",),
     "feature/set_extrusion_depth": ("feature_id", "depth_mm"),
     "feature/set_variable": ("feature_id", "expression"),
     "feature/add_variable": ("name", "expression"),
@@ -30,6 +31,9 @@ def validate_step(step):
     if not isinstance(args, dict) or set(args) != set(OPERATIONS[name]):
         raise ToolError(f"Expected {OPERATIONS[name]} for {name}.")
     for key, value in args.items():
+        if key == "profile":
+            profiles.validate(value)
+            continue
         if key == "plane":
             valid = value in ("Top", "Front", "Right")
         elif key == "operation":
@@ -75,6 +79,7 @@ def isolated(doc):
 def execute(doc, name, args):
     from . import tools
     actions = {
+        "feature/profile_solid": profiles.build,
         "feature/set_extrusion_depth": tools._depth,
         "feature/set_variable": tools._set_variable,
         "feature/add_variable": tools._variable,
@@ -155,7 +160,11 @@ def apply(window, request):
                     doc.replace_feature(feature)
                 else:
                     doc._counter = scratch._counter
-                    doc.add_feature(feature, doc.insert_index())
+                    if name == "feature/profile_solid":
+                        added = deepcopy(scratch.features[len(doc.features):])
+                        doc.insert_features(added, doc.insert_index())
+                    else:
+                        doc.add_feature(feature, doc.insert_index())
                 mutation = "committed"
                 code = "POST_COMMIT_FAILED"
                 live = V.measure(doc, metrics=metrics or None)
@@ -211,6 +220,8 @@ def expectation_schema():
 
 
 def argument_schema(key):
+    if key == "profile":
+        return profiles.schema()
     if key in ("plane", "operation"):
         choices = ["Top", "Front", "Right"] if key == "plane" else ["add", "remove"]
         return {"type": "string", "enum": choices}

@@ -9,7 +9,7 @@ from time import perf_counter
 
 from lib_gab import Tool, ToolError
 
-from . import checked
+from . import checked, profiles
 
 _active = ContextVar("bridge_timings", default=None)
 
@@ -95,6 +95,19 @@ def register(server, window, dispatch, batch):
             return receipt["outcome"] if receipt else {"code": "UNKNOWN", "next_action": "Inspect before retrying."}
         return dispatch(read)
 
+    def solid(window, args):
+        if "profile" not in args or args.keys() - {"profile", "document_id", "if_revision", "expect"}:
+            raise ToolError("Provide document_id, if_revision, profile and optional expect.")
+        return checked.apply(window, dict(operation="feature/profile_solid",
+            args={"profile": args["profile"]}, **{k: v for k, v in args.items() if k != "profile"}))
+
+    register_edit("feature/profile_solid", "Create, add or cut an editable solid in one undo step. "
+                  "Use one section with depth_mm for extrusion, 2–6 ordered sections for a smooth loft. "
+                  "x_mm/y_mm locate a rectangle's lower left or circle centre. Offsets follow Top +Z, "
+                  "Front -Y, Right +X. Use #variables for size, offset and depth. Inspect to refresh IDs.",
+                  checked.object_schema(dict(document_id=identifier, if_revision=identifier,
+                                             profile=profiles.schema(), expect=checked.expectation_schema()),
+                                        ["document_id", "if_revision", "profile"]), solid)
     register_edit("document/apply", "Check one studio edit before commit. Use current revision, mm and mm³. "
                   "Use operation_id to recover a lost response.", checked.schema(), checked.apply)
     register_edit("document/batch", "Preflight up to 8 edits. Use zero-based from_step for prior sketch or feature IDs. "

@@ -10,7 +10,7 @@ VIEWS = {"front": (0, -1, 0), "top": (0, 0, 1), "right": (1, 0, 0), "isometric":
 SIZE = 512
 
 
-def rasterize(triangles, view):
+def rasterize(triangles, view, colors):
     eye = np.array(VIEWS[view], float)
     eye /= np.linalg.norm(eye)
     up = (0, 1, 0) if view == "top" else (0, 0, 1)
@@ -26,7 +26,7 @@ def rasterize(triangles, view):
     screen[:, :, :2] += SIZE / 2
     pixels = np.full((SIZE, SIZE, 3), 248, dtype=np.uint8)
     depth = np.full((SIZE, SIZE), -np.inf)
-    for triangle in screen:
+    for triangle, color in zip(screen, colors):
         a, b, c = triangle
         u, v = b-a, c-a
         normal = np.cross(u, v)
@@ -44,7 +44,7 @@ def rasterize(triangles, view):
         region[visible] = z[visible]
         normal *= np.sign(normal[2])/np.linalg.norm(normal)
         light = max(0., normal @ [-.4, -.7, .58])
-        pixels[y0:y1, x0:x1][visible] = np.array([63, 135, 192]) * (.46 + .54*light)
+        pixels[y0:y1, x0:x1][visible] = color * (.46 + .54*light)
     from PySide6.QtGui import QImage
     return QImage(pixels.data, SIZE, SIZE, SIZE*3, QImage.Format.Format_RGB888).copy()
 
@@ -57,7 +57,10 @@ def render(doc, part_ids, view, filename):
     meshes = [K.tessellate(BRepBuilderAPI_Copy(doc.state.parts[pid].shape).Shape()) for pid in ids]
     if not 0 < sum(len(m.tris) for m in meshes) <= 30000:
         raise ToolError("Unsupported preview. Select between 1 and 30000 triangles.")
-    image = rasterize(np.concatenate([m.verts[m.tris] for m in meshes]), view)
+    # Distinguish flush parts even when adjacent faces have identical normals.
+    palette = np.array([[63, 135, 192], [105, 197, 192], [235, 171, 83], [166, 135, 200]])
+    colors = np.repeat(palette[np.arange(len(ids)) % len(palette)], [len(m.tris) for m in meshes], axis=0)
+    image = rasterize(np.concatenate([m.verts[m.tris] for m in meshes]), view, colors)
     def write(target):
         if not image.save(str(target), "PNG"):
             raise ToolError("PNG encoding unavailable.")

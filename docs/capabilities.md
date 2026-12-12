@@ -74,6 +74,15 @@ grew from 56 tools and 2,339 bytes to 66 tools and 2,719 bytes.
 
 ## What the tests prove
 
+- [Three headless designs](../tests/profile_designs.py) use GABS to save
+  native studios, restart the worker and edit one variable per file.
+  A housing grows from 80 to 84 mm with 0.30 mm clearance on each side.
+  A mounting bore grows from Ø3.2 to Ø4 mm while the cable channel stays put.
+  A lofted case grows from 28 to 30 mm above a fixed 14 mm seam.
+  The tests reimport STEP solids and check STL mesh edges and volume for
+  both versions. They exercise explicit tool calls. They do not score
+  how often an AI model chooses the right calls from a prompt.
+
 - [Managed MCP](../tests/test_gabs.py) rejects 9,500 mm³ with the measured
   9,600 mm³ and unchanged revision. One corrected request commits the change.
   One undo restores 8,000 mm³. Four Ø4 holes then leave 8,000 − 160π mm³.
