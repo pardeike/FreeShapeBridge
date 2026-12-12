@@ -1,7 +1,6 @@
 """Orthographic software previews from FreeShape display meshes."""
 import numpy as np
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
-from PySide6.QtGui import QImage
 from freeshape import kernel as K
 from lib_gab import ToolError
 
@@ -46,6 +45,7 @@ def rasterize(triangles, view):
         normal *= np.sign(normal[2])/np.linalg.norm(normal)
         light = max(0., normal @ [-.4, -.7, .58])
         pixels[y0:y1, x0:x1][visible] = np.array([63, 135, 192]) * (.46 + .54*light)
+    from PySide6.QtGui import QImage
     return QImage(pixels.data, SIZE, SIZE, SIZE*3, QImage.Format.Format_RGB888).copy()
 
 

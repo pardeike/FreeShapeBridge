@@ -4,8 +4,6 @@ from copy import deepcopy
 from math import isfinite
 from uuid import uuid4
 
-from PySide6.QtWidgets import QApplication
-
 from freeshape import features as F, kernel as K
 from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
@@ -84,6 +82,9 @@ def _require_edit(window, doc, document_id):
 
 
 def _require_idle(window):
+    if getattr(window, "headless", False):
+        return
+    from PySide6.QtWidgets import QApplication
     if window.mode != "idle" or QApplication.activeModalWidget() is not None:
         raise ToolError("Finish the current FreeShape edit first.")
 
@@ -761,13 +762,14 @@ def register_tools(server, window, dispatch, host=None):
         values = plugin_features.parameters(doc, feature_type, parameters)
         return {"feature_id": _add_feature(doc, feature_type, **values)}
 
-    server.register_tool(Tool("plugin/list_features", "List features registered by installed plugins.",
-                              _schema(), list_plugins))
-    _register_document_tool(
-        server, window, dispatch, "plugin/add_feature",
-        "Add a feature registered by an installed FreeShape plugin.",
-        add_plugin_feature, describe=_inspect, feature_type={"type": "string"}, parameters={"type": "object"},
-    )
+    if not getattr(window, "headless", False):
+        server.register_tool(Tool("plugin/list_features", "List features registered by installed plugins.",
+                                  _schema(), list_plugins))
+        _register_document_tool(
+            server, window, dispatch, "plugin/add_feature",
+            "Add a feature registered by an installed FreeShape plugin.",
+            add_plugin_feature, describe=_inspect, feature_type={"type": "string"}, parameters={"type": "object"},
+        )
 
     def add_fillet(doc, part_id, edge_ids, radius_mm):
         if not _positive_mm(radius_mm):

@@ -38,7 +38,7 @@ FreeShape and the bridge. Use an existing absolute directory for project files.
   "name": "FreeShape",
   "launchMode": "DirectPath",
   "target": "/path/to/venv/bin/python",
-  "args": ["-I", "-m", "freeshape"],
+  "args": ["-I", "-mfreeshape"],
   "env": {
     "FREESHAPE_GABS_AUTOSTART": "1",
     "FREESHAPE_BRIDGE_DIRECTORY": "/path/to/projects"
@@ -49,6 +49,60 @@ FreeShape and the bridge. Use an existing absolute directory for project files.
 Python's `-I` mode keeps the working directory and `PYTHONPATH` out of the
 module search path. Install the packages into the selected environment.
 Keep the bridge workspace separate from the app and plugin directories.
+
+## Model without a desktop window
+
+Install the Python packages above. The headless worker runs FreeShape's
+document model directly. It needs no running FreeShape app, display server,
+Qt application or installed desktop plugin. The portable Windows plugin alone
+cannot start this worker.
+
+Add this second entry under `games` to keep both launch modes. Replace the
+two paths with your own. The workspace must exist before launch.
+
+```json
+"freeshape-headless": {
+  "id": "freeshape-headless",
+  "name": "FreeShape Headless",
+  "launchMode": "DirectPath",
+  "target": "/path/to/venv/bin/python",
+  "args": ["-I", "-m", "freeshape_bridge.headless"],
+  "env": {
+    "FREESHAPE_BRIDGE_DIRECTORY": "/path/to/projects"
+  }
+}
+```
+
+Ask your agent to try a complete round trip.
+
+> Start freeshape-headless through GABS. Build a 40 × 20 mm spacer driven by
+> a height variable of 10 mm. Check its volume and save it as spacer.fshape.
+> Stop the worker and start it again. Reopen spacer.fshape and change the
+> existing height variable to 12 mm. Verify 9,600 mm³, save the change and
+> export spacer.step and spacer.stl. Keep the desktop closed.
+
+Use `games_tool_names` with the selected game ID. For this entry the prefix
+is `freeshape-headless_`. Call `freeshape-headless_session_status` to check
+the mode and versions. The initial document is an empty Part Studio.
+The worker owns its documents until it stops. Save each one explicitly.
+
+For an app that resumes a conversation, keep the workspace filename,
+document ID and driving feature IDs. On restart, call `document/open_studio`,
+check the returned ID and use the fresh revision for edits. Handles, revision
+tokens and operation receipts expire with the process. Use `document/backing_file`
+and `document/save` to update the existing file. Give exports new filenames.
+
+Use `geometry/preview` for PNGs without opening a window. To show the finished
+model on the same computer, save it and its linked studios. Call
+`freeshape-headless_document_present` with the active `document_id` on a
+machine with a desktop. The result gives the launched process ID and filename.
+It does not confirm that the window finished opening. FreeShape opens the file
+in a separate process that can stay open after the worker stops. Changes do
+not sync between the processes. Avoid editing the same file in both.
+
+The worker supports native studios, linked assemblies and Part Studio drawings.
+Use desktop FreeShape for nested assemblies and third-party plugin features.
+The worker skips desktop settings, startup plugins and autosave.
 
 ## Tool discovery and basic edits
 
@@ -373,7 +427,7 @@ relative paths when FreeShape writes those files.
 ## Development
 
 Add tools in `src/freeshape_bridge/tools.py`. Dispatch all document access
-through the Qt main thread. Run `./scripts/check` with uv and the sibling
+on the owning thread. The desktop uses Qt dispatch. The headless worker uses a single request queue. Run `./scripts/check` with uv and the sibling
 checkouts to test and build the plugin.
 
 Set `FREESHAPE_TEST_GABS` to the absolute path of a GABS binary before

@@ -8,6 +8,9 @@ Run `./scripts/check` after a code change. It saves full output in
 Run the GABS test with `FREESHAPE_TEST_GABS` set to an absolute binary path.
 It launches FreeShape through GABS and verifies these workflows over MCP.
 Keep its settings and document copies in the test directory.
+The same command exercises the headless worker. Verify that modelling does
+not load the desktop or Qt widgets. Save, restart, reopen and edit a native
+file before exporting. Mock desktop launches in automated tests.
 
 - Part Studio. Constrain and extrude a profile, change its driving angle,
   and verify the solid and edge features rebuild. Check Undo and version restore.

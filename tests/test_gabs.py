@@ -17,7 +17,8 @@ from freeshape_bridge.plugin import freeshape_gabs
 
 
 @pytest.mark.skipif(not os.environ.get("FREESHAPE_TEST_GABS"), reason="requires a GABS binary")
-def test_gabs_launch_and_edit(tmp_path, monkeypatch):
+@pytest.mark.parametrize("headless", [False, True], ids=["desktop", "headless"])
+def test_gabs_launch_and_edit(tmp_path, monkeypatch, headless):
     root = Path(__file__).resolve().parents[1]
     plugins = tmp_path / "plugins"
     plugins.mkdir()
@@ -56,6 +57,8 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
     if isolated:
         (tmp_path / "freeshape.py").write_text("raise AssertionError('workspace import shadow')\n")
     launcher_args = [str(launcher), str(settings), str(studio)]
+    if headless:
+        launcher_args = ["-m", "freeshape_bridge.headless"]
     if isolated:
         launcher_args.insert(0, "-I")
     config = {
@@ -77,6 +80,8 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             "unsetEnv": ["FREESHAPE_NO_PLUGINS"],
         }},
     }
+    if headless:
+        del config["games"]["freeshape"]["env"]["QT_QPA_PLATFORM"]
     config_dir = tmp_path / "gabs"
     config_dir.mkdir()
     (config_dir / "config.json").write_text(json.dumps(config))
@@ -123,14 +128,20 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             send("notifications/initialized", {})
             start = tool("games_start", gameId="freeshape", timeout=15)
             runtime = config_dir / "freeshape" / "runtime.json"
-            if os.name == "nt" and runtime.is_file():
+            if not headless and os.name == "nt" and runtime.is_file():
                 tracked = json.loads(runtime.read_text(encoding="utf-8"))["gamePid"]
                 application = int((tmp_path / "freeshape-app.pid").read_text(encoding="utf-8"))
                 print(f"Windows process evidence: GABS tracked PID {tracked}, FreeShape PID {application}")
             names = tool("games_tool_names", gameId="freeshape")
             assert "freeshape_document_inspect" in json.dumps(names), (start, names)
             from freeshape import plugins as host_plugins
-            if getattr(host_plugins, "API_VERSION", 1) >= 2:
+            if headless:
+                status = tool("freeshape_session_status")
+                assert not status["desktop_loaded"] and not status["widgets_loaded"]
+                assert not settings.exists()
+                tool("freeshape_document_open_studio", filename=studio.name)
+                initial, = [d for d in tool("freeshape_document_list")["documents"] if d["active"]]
+            elif getattr(host_plugins, "API_VERSION", 1) >= 2:
                 [initial] = tool("freeshape_document_list")["documents"]
                 assert initial["active"] and initial["kind"] == "studio"
             view = tool("freeshape_document_inspect")
@@ -567,6 +578,25 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             assert link_calls and all(call == (document_id, "Long", str(studio)) for call in link_calls)
             assert not live.errors
             assert [K.volume(part.shape) for part in live.state.parts.values()] == pytest.approx([2400])
+            if headless:
+                _verify_batch(tool, rpc, tmp_path)
+                current = tool("freeshape_document_inspect")
+                rejected = rpc("tools/call", {"name": "freeshape_document_present",
+                               "arguments": {"document_id": current["document_id"]}})
+                assert rejected["isError"] and "Save the document" in str(rejected)
+                images = set()
+                for direction in ("front", "right", "top", "isometric"):
+                    png = tool("freeshape_geometry_preview", document_id=current["document_id"],
+                               part_ids=[current["parts"][0]["id"]], view=direction, filename=direction+".png")
+                    images.add((tmp_path / png["filename"]).read_bytes())
+                assert len(images) == 4
+                _verify_enclosure(tool, tmp_path)
+                _verify_phone_stand(tool, rpc, tmp_path)
+                _verify_restart(tool, tmp_path)
+                status = tool("freeshape_session_status")
+                assert not status["desktop_loaded"] and not status["widgets_loaded"]
+                assert not settings.exists()
+                return
             if getattr(host_plugins, "API_VERSION", 1) >= 2:
                 _verify_batch(tool, rpc, tmp_path)
                 new_studio = tool("freeshape_document_new", kind="studio", name="New test studio")
@@ -925,3 +955,34 @@ def _verify_enclosure(tool, tmp_path):
         assembly = tool("freeshape_assembly_open", filename="enclosure.fasm")
         assert assembly["revision"] != previous
         check(expected)
+
+
+def _verify_restart(tool, tmp_path):
+    """Continue an agent thread from its native file after losing the whole worker."""
+    studio = tool("freeshape_document_new", kind="studio", name="Spacer")
+    doc_id = studio["document_id"]
+    initial = tool("freeshape_document_inspect")
+    built = tool("freeshape_document_batch", document_id=doc_id, if_revision=initial["revision"], steps=[
+        dict(operation="feature/add_variable", args=dict(name="height", expression="10 mm")),
+        dict(operation="sketch/add_rectangle", args=dict(plane="Top", width_mm=40, height_mm=20)),
+        dict(operation="feature/add_extrusion", args=dict(sketch_id={"from_step": 1}, depth="#height"),
+             expect=dict(volume_mm3=8000)),
+    ])
+    height = built["steps"][0]["feature_id"]
+    saved = tool("freeshape_document_save_new", document_id=doc_id, filename="spacer.fshape")
+    tool("games_kill", gameId="freeshape")
+    tool("games_start", gameId="freeshape", timeout=15)
+    reopened = tool("freeshape_document_open_studio", filename=saved["filename"])
+    assert reopened["document_id"] == doc_id and reopened["revision"] != built["revision"]
+    assert reopened["features"][0]["id"] == height and len(reopened["features"]) == 3
+    assert reopened["parts"][0]["volume_mm3"] == pytest.approx(8000)
+    tool("freeshape_document_apply", document_id=doc_id, if_revision=reopened["revision"],
+         operation="feature/set_variable", args=dict(feature_id=height, expression="12 mm"),
+         expect=dict(volume_mm3=9600, volume_change_mm3=1600))
+    updated = tool("freeshape_document_save", document_id=doc_id, **saved)
+    assert len(updated["features"]) == 3
+    for extension in ("step", "stl"):
+        filename = "spacer." + extension
+        tool("freeshape_exchange_export_part", document_id=doc_id, part_id=updated["parts"][0]["id"],
+             filename=filename)
+        assert (tmp_path / filename).stat().st_size > 84

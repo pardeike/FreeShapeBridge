@@ -16,6 +16,9 @@ In our [enclosure test](docs/capabilities.md#what-the-tests-prove), the
 posts went 0.5 mm into the lid. Changing one dimension left 0.25 mm
 of clearance. The lid still rested on the rim.
 
+Prefer to see only the result? [Run FreeShape in the background](docs/guide.md#model-without-a-desktop-window)
+and ask your agent to open the saved model when you want to inspect it.
+
 ## Get connected
 
 1. [Install GABS and connect it to your agent](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md).
