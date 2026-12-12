@@ -250,3 +250,42 @@ def test_hole_positions_passage_and_paging(block):
     assert not topology.passage(doc, pid, [34, 14, -1], [34, 14, 11], 1)["clear"]
     with pytest.raises(ToolError, match="STALE"):
         topology.query(doc, **options, cursor=first["cursor"])
+
+
+def test_batch_prefix_and_recovery():
+    from freeshape_bridge import batch
+    doc = Document()
+    window = SimpleNamespace(doc=doc, mode="idle")
+    rectangle = dict(operation="sketch/add_rectangle", args=dict(plane="Top", width_mm=40, height_mm=20))
+    extrusion = dict(operation="feature/add_extrusion", args=dict(sketch_id={"from_step": 0}, depth=10))
+    args = dict(document_id=doc.uid, if_revision=V.revision(doc), steps=[rectangle, extrusion])
+    for bad in (dict(operation="document/batch", args={}), dict(operation="feature/add_extrusion",
+                args=dict(sketch_id={"from_step": 2}, depth=10)), dict(rectangle, extra=1)):
+        with pytest.raises(ToolError):
+            batch.run(window, dict(args, steps=[rectangle, bad]))
+        assert not doc.features
+    impossible = dict(extrusion, args=dict(sketch_id={"from_step": 0}, depth="#absent"))
+    with pytest.raises(ToolError) as failure:
+        batch.run(window, dict(args, steps=[rectangle, impossible, extrusion]))
+    assert failure.value.detail["committed"] == [0] and failure.value.detail["skipped"] == [2]
+    assert len(doc.features) == 1
+    doc.undo()
+    result = batch.run(window, dict(args, if_revision=V.revision(doc)))
+    assert result["committed"] == [0,1] and "delta" in result["steps"][1]
+    assert V.measure(doc)["volume_mm3"] == pytest.approx(8000)
+
+
+def test_offscreen_preview(block, tmp_path, monkeypatch):
+    from PySide6.QtGui import QImage
+    from freeshape_bridge import preview
+    monkeypatch.setenv("FREESHAPE_BRIDGE_DIRECTORY", str(tmp_path))
+    window, _, pid = block
+    before = V.revision(window.doc)
+    for name in ("front", "right", "top", "isometric"):
+        preview.render(window.doc, [pid], name, name+".png")
+        image = QImage(str(tmp_path / (name+".png")))
+        assert image.width() == 512 and image.height() == 512
+        assert image.pixel(0,0) != image.pixel(256,256)
+    with pytest.raises(ToolError, match="already exists"):
+        preview.render(window.doc, [pid], "top", "top.png")
+    assert V.revision(window.doc) == before

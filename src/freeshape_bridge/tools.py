@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, checked, clearance, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, topology, trials, versions, verification
+from . import assemblies, batch, checked, clearance, drawings, files, geometry, outcomes, plugin_features, polygons, preview, project_script, sheets, studios, topology, trials, versions, verification
 
 
 def _schema(**properties):
@@ -350,11 +350,7 @@ def register_tools(server, window, dispatch, host=None):
             lambda args: dispatch(lambda: new_document(args["kind"], args["name"])),
         ))
 
-    server.register_tool(Tool(
-        "document/apply", "Check one studio edit before commit. Use current revision, mm and mm³. "
-        "On failure inspect the mutation status before retrying.",
-        checked.schema(), lambda args: dispatch(lambda: checked.apply(window, args)),
-    ))
+    outcomes.register(server, window, dispatch, batch)
 
     server.register_tool(Tool(
         "configuration/probe", "Test up to 16 sets of variable expressions by feature ID on isolated copies. "
@@ -383,6 +379,10 @@ def register_tools(server, window, dispatch, host=None):
     vector = dict(type="array", minItems=3, maxItems=3, items={"type": "number"})
     text = {"type": "string"}
     number = {"type": "number"}
+    query_tool("geometry/preview", "Write a new 512 px orthographic PNG in the studio workspace. "
+               "Select fewer parts if the mesh is too large.", preview.render,
+               dict(part_ids=dict(type="array", minItems=1, maxItems=16, items=text),
+                    view={"enum": list(preview.VIEWS)}, filename=text))
     query_tool("geometry/topology", "Filter current faces or edges in studio mm. Repeat with cursor for more. "
                "Refresh after edits and select explicit edge IDs.",
                topology.query, dict(part_id=text, kind={"enum": ["faces", "edges"]}),
@@ -428,14 +428,31 @@ def register_tools(server, window, dispatch, host=None):
         measure_schema, measure,
     ))
 
+    selectable = ["features", "parts", "dirty", "configuration", "configurations", "rollback_index", "name"]
+
     def inspect(args):
-        if args:
-            raise ToolError("This tool takes no arguments.")
-        return dispatch(lambda: _inspect(window))
+        if not args:
+            return dispatch(lambda: _inspect(window))
+        if args.keys() - {"compact", "fields"} or type(args.get("compact", False)) is not bool:
+            raise ToolError("Provide optional compact and fields.")
+        fields = args.get("fields", ["parts"] if args.get("compact") else selectable)
+        if set(verification.strings(fields, "fields")) - set(selectable):
+            raise ToolError("Unknown inspection field.")
+
+        def on_main_thread():
+            doc = _document(window)
+            view = _inspect(window)
+            result = {key: view[key] for key in ["document_id", "revision", "errors", *fields]}
+            result.update(warnings=[], feature_ids=[f["id"] for f in doc.features],
+                          part_ids=list(doc.state.parts))
+            return result
+        return dispatch(on_main_thread)
 
     server.register_tool(Tool(
-        "document/inspect", "Inspect the active Part Studio, its features, parts, and rebuild errors.",
-        _schema(), inspect,
+        "document/inspect", "Inspect the active Part Studio, revision, parts and rebuild errors. "
+        "Use compact to omit the feature tree.",
+        checked.object_schema(dict(compact={"type": "boolean"},
+                                   fields=dict(type="array", items={"enum": selectable}))), inspect,
     ))
     server.register_tool(Tool(
         "feature/set_extrusion_depth",

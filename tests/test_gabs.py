@@ -66,6 +66,7 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             "workingDir": str(tmp_path),
             "env": {
                 "FREESHAPE_PLUGINS": str(plugins),
+                "FREESHAPE_BRIDGE_TIMINGS": str(tmp_path / "timings.jsonl"),
                 "FREESHAPE_BRIDGE_DIRECTORY": str(tmp_path),
                 "FREESHAPE_GABS_AUTOSTART": "1",
                 "FREESHAPE_NO_RECOVERY": "1",
@@ -151,7 +152,11 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             assert detail["mutation"] == "rejected" and detail["revision"] == view["revision"]
             assert detail["actual"] > 0
             checked_args["expect"] = {"volume_mm3": detail["actual"]}
+            checked_args["operation_id"] = "recover-depth"
             committed = tool("freeshape_document_apply", **checked_args)
+            receipt = tool("freeshape_document_outcome", operation_id="recover-depth")
+            assert receipt["result"] == committed
+            assert tool("freeshape_document_apply", **checked_args) == committed
             assert committed["mutation"] == "committed" and "measurements" not in committed
             assert committed["delta"]["changed"]
             tool("freeshape_document_undo", document_id=view["document_id"])
@@ -562,6 +567,7 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             assert not live.errors
             assert [K.volume(part.shape) for part in live.state.parts.values()] == pytest.approx([2400])
             if getattr(host_plugins, "API_VERSION", 1) >= 2:
+                _verify_batch(tool, rpc, tmp_path)
                 new_studio = tool("freeshape_document_new", kind="studio", name="New test studio")
                 assert new_studio["active"] and new_studio["name"] == "New test studio"
                 assert tool("freeshape_document_inspect")["document_id"] == new_studio["document_id"]
@@ -813,3 +819,27 @@ def _verify_script_saved_links(tool, rpc, tmp_path, assembly_script, drawing_scr
         else:
             assert reopened["error"] is None
             assert reopened["dimensions"][0]["measurement_mm"] == pytest.approx(20)
+
+def _verify_batch(tool, rpc, tmp_path):
+    studio = tool("freeshape_document_new", kind="studio", name="Batch")
+    summary = tool("freeshape_document_inspect", compact=True)
+    assert "features" not in summary and summary["document_id"] == studio["document_id"]
+    rectangle = dict(operation="sketch/add_rectangle", args=dict(plane="Top", width_mm=40, height_mm=20))
+    extrude = dict(operation="feature/add_extrusion", args=dict(sketch_id={"from_step": 0}, depth=10),
+                   expect=dict(solid_count=1, volume_mm3=8000))
+    request = dict(document_id=studio["document_id"], if_revision=summary["revision"],
+                   steps=[rectangle, extrude], operation_id="build-block")
+    bad = dict(request, steps=[rectangle, dict(extrude, args={})], operation_id="bad-syntax")
+    assert rpc("tools/call", {"name": "freeshape_document_batch", "arguments": bad})["isError"]
+    assert tool("freeshape_document_inspect", compact=True) == summary
+    built = tool("freeshape_document_batch", **request)
+    assert built["committed"] == [0, 1]
+    measured = tool("freeshape_geometry_measure", document_id=studio["document_id"], metrics=["area_mm2"])
+    part, = measured["parts"]
+    assert part["area_mm2"] == pytest.approx(2800)
+    png = tool("freeshape_geometry_preview", document_id=studio["document_id"],
+               part_ids=[part["part_id"]], view="isometric", filename="block.png")
+    assert (tmp_path / png["filename"]).read_bytes().startswith(b"\x89PNG")
+    timing = json.loads((tmp_path / "timings.jsonl").read_text().splitlines()[-1])
+    assert timing["steps"] == 2 and timing["measurement_ms"] > 0 and timing["response_bytes"] > 0
+    assert "args" not in timing and "document_id" not in timing

@@ -76,6 +76,12 @@ def strings(values, name):
 
 
 def measure(doc, part_ids=None, metrics=None):
+    from .outcomes import timing
+    with timing("measurement_ms"):
+        return _measure(doc, part_ids, metrics)
+
+
+def _measure(doc, part_ids, metrics):
     parts = doc.state.parts
     ids = list(parts) if part_ids is None else strings(part_ids, "part IDs")
     if set(ids) - parts.keys():
