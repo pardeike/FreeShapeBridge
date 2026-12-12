@@ -140,6 +140,21 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
                             metrics=["area_mm2", "valid"])
             assert measured["revision"] == view["revision"]
             assert measured["parts"][0]["volume_mm3"] == pytest.approx(view["parts"][0]["volume_mm3"])
+            checked_args = dict(document_id=view["document_id"], if_revision=view["revision"],
+                                operation="feature/set_extrusion_depth", args=dict(feature_id="F2", depth_mm=36),
+                                expect={"volume_mm3": -1}, delta=True, compact=True)
+            failed = rpc("tools/call", {"name": "freeshape_document_apply", "arguments": checked_args})
+            assert failed["isError"]
+            message = failed["content"][0]["text"]
+            assert "EXPECTATION_FAILED" in message, message
+            detail, _ = json.JSONDecoder().raw_decode(message.split(" | ", 1)[1])
+            assert detail["mutation"] == "rejected" and detail["revision"] == view["revision"]
+            assert detail["actual"] > 0
+            checked_args["expect"] = {"volume_mm3": detail["actual"]}
+            committed = tool("freeshape_document_apply", **checked_args)
+            assert committed["mutation"] == "committed" and "measurements" not in committed
+            assert committed["delta"]["changed"]
+            tool("freeshape_document_undo", document_id=view["document_id"])
             updated = tool("freeshape_feature_set_extrusion_depth", document_id=view["document_id"],
                            feature_id="F2", depth_mm=36)
             assert not updated["errors"]

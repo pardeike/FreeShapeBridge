@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, versions, verification
+from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, versions, verification
 
 
 def _schema(**properties):
@@ -53,10 +53,15 @@ def _set_extrusion_depth(window, args):
     if set(args) != {"document_id", "feature_id", "depth_mm"}:
         raise ToolError("Provide document_id, feature_id, and depth_mm.")
     _require_edit(window, doc, args["document_id"])
-    depth = args["depth_mm"]
+    _depth(doc, args["feature_id"], args["depth_mm"])
+    return _inspect(window)
+
+
+def _depth(doc, feature_id, depth_mm):
+    depth = depth_mm
     if type(depth) not in (float, int) or not 0 < depth <= 1e9 or not isfinite(depth):
         raise ToolError("Depth must be greater than zero and at most 1e9 mm.")
-    index = doc.feature_index(args["feature_id"])
+    index = doc.feature_index(feature_id)
     if index is None or not 0 <= index < doc.active_count():
         raise ToolError("Select an active extrusion.")
     feature = deepcopy(doc.features[index])
@@ -69,7 +74,7 @@ def _set_extrusion_depth(window, args):
         raise ToolError("This extrusion depth uses an expression. Edit the expression in FreeShape.")
     params["depth"] = depth
     doc.replace_feature(feature)
-    return _inspect(window)
+    return {"feature_id": feature_id}
 
 
 def _require_edit(window, doc, document_id):
@@ -344,6 +349,12 @@ def register_tools(server, window, dispatch, host=None):
             _schema(kind={"type": "string", "enum": ["studio", "assembly"]}, name={"type": "string"}),
             lambda args: dispatch(lambda: new_document(args["kind"], args["name"])),
         ))
+
+    server.register_tool(Tool(
+        "document/apply", "Check one studio edit before commit. Use current revision, mm and mm³. "
+        "On failure inspect the mutation status before retrying.",
+        checked.schema(), lambda args: dispatch(lambda: checked.apply(window, args)),
+    ))
 
     measure_schema = _schema(document_id={"type": "string"})
     measure_schema["properties"].update(

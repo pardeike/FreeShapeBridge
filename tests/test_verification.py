@@ -45,3 +45,116 @@ def test_revision_tracks_native_edits_and_replacement(block):
     other._restore(doc._snapshot())
     other.rebuild()
     assert V.revision(other) != revisions[-1]
+
+
+def request(window, fid, pid):
+    return dict(document_id=window.doc.uid, if_revision=V.revision(window.doc),
+                operation="feature/set_extrusion_depth", args=dict(feature_id=fid, depth_mm=12),
+                delta=True, expect=dict(part_count=1, solid_count=1, no_new_errors=True,
+                    parts=[dict(part_id=pid, extent_mm=[40, 20, 12], volume_mm3=9600, valid=True)]))
+
+
+def test_checked_edit_recovery(block):
+    import json
+    from freeshape_bridge import checked
+    window, fid, pid = block
+    doc = window.doc
+    args = request(*block)
+    undo = list(doc._undo)
+    args["expect"]["parts"][0]["volume_mm3"] = 9500
+    with pytest.raises(ToolError) as failure:
+        checked.apply(window, args)
+    detail = json.loads(str(failure.value).split(" | ")[1])
+    assert detail["code"] == "EXPECTATION_FAILED" and detail["mutation"] == "rejected"
+    assert detail["actual"] == pytest.approx(9600) and detail["expected"] == 9500
+    assert detail["revision"] == args["if_revision"] and doc._undo == undo
+    args["expect"]["parts"][0]["volume_mm3"] = 9600
+    result = checked.apply(window, args)
+    assert result["delta"]["changed"][0]["volume_mm3"] == pytest.approx(1600)
+    assert len(doc._undo) == len(undo) + 1
+    with pytest.raises(ToolError, match="STALE_REVISION"):
+        checked.apply(window, args)
+    args["if_revision"] = result["revision"]
+    assert checked.apply(window, args)["mutation"] == "unchanged"
+    doc.undo()
+    assert V.measure(doc)["volume_mm3"] == pytest.approx(8000)
+
+
+@pytest.mark.parametrize("bad", [
+    {}, {"parts": []}, {"part_count": True}, {"volume_mm3": float("inf")},
+    {"volume_mm3": float("nan")}, {"volume_mm3": {"min": 2, "max": 1}},
+    {"parts": [{"part_id": "part", "extent_mm": [1, 2]}]}, {"bogus": 1},
+    {"solid_count": 1, "tolerance": {"relative": -1}},
+])
+def test_bad_predicates_precede_mutation(block, bad):
+    from freeshape_bridge import checked
+    window, _, _ = block
+    revision = V.revision(window.doc)
+    with pytest.raises(ToolError):
+        checked.apply(window, dict(request(*block), expect=bad))
+    assert V.revision(window.doc) == revision
+
+
+def test_checked_build_and_ranges():
+    from freeshape_bridge import checked
+    doc = Document()
+    window = SimpleNamespace(doc=doc, mode="idle")
+    def edit(operation, args, expect):
+        return checked.apply(window, dict(document_id=doc.uid, operation=operation,
+                             if_revision=V.revision(doc), args=args, expect=expect))
+    sketch = edit("sketch/add_rectangle", dict(plane="Top", width_mm=40, height_mm=20), {"part_count": 0})
+    add = edit("feature/add_extrusion", dict(sketch_id=sketch["feature_id"], depth=10),
+               dict(volume_change_mm3={"min": 7999, "max": 8001}))
+    assert add["measurements"]["volume_mm3"] == pytest.approx(8000)
+    assert len(doc.features) == 2
+
+
+def test_measure_failure_and_manual_edit(block, monkeypatch):
+    from freeshape_bridge import checked
+    window, fid, _ = block
+    doc = window.doc
+    args = request(*block)
+    with monkeypatch.context() as patch:
+        def broken(*args):
+            raise RuntimeError("injected")
+        patch.setattr(V, "part_metrics", broken)
+        with pytest.raises(ToolError, match="MEASUREMENT_FAILED"):
+            checked.apply(window, args)
+    assert V.revision(doc) == args["if_revision"]
+    doc.feature(fid)["params"]["depth"] = 11
+    doc.rebuild()
+    with pytest.raises(ToolError, match="STALE_REVISION"):
+        checked.apply(window, args)
+    assert V.measure(doc)["volume_mm3"] == pytest.approx(8800)
+
+
+def test_replacement_and_busy_guards(block):
+    from freeshape_bridge import checked
+    window, _, _ = block
+    args = request(*block)
+    window.mode = "sketch"
+    with pytest.raises(ToolError, match="BUSY"):
+        checked.apply(window, args)
+    window.mode = "idle"
+    replacement = Document()
+    replacement.uid = window.doc.uid
+    replacement._restore(window.doc._snapshot())
+    replacement.rebuild()
+    window.doc = replacement
+    with pytest.raises(ToolError, match="STALE_REVISION"):
+        checked.apply(window, args)
+    assert not replacement.can_undo()
+
+
+def test_checked_variable_rejects_broken_downstream():
+    from freeshape_bridge import checked
+    doc = Document()
+    window = SimpleNamespace(doc=doc, mode="idle")
+    variable = tools._variable(doc, "height", "10 mm")
+    sketch = tools._rectangle(doc, "Top", 40, 20)
+    tools._extrusion(doc, sketch["feature_id"], "#height")
+    args = dict(document_id=doc.uid, operation="feature/set_variable", if_revision=V.revision(doc),
+                args={"feature_id": variable["feature_id"], "expression": "0 mm"})
+    with pytest.raises(ToolError, match="REBUILD_FAILED"):
+        checked.apply(window, args)
+    assert V.revision(doc) == args["if_revision"]
