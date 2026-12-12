@@ -16,6 +16,7 @@ _vendor = Path(__file__).resolve().with_name("freeshape_gabs_vendor")
 if _vendor.is_dir():
     sys.path.insert(0, str(_vendor))
 
+from freeshape_bridge import __version__ as bridge_version
 from freeshape_bridge.tools import register_tools
 from lib_gab import Server, ToolError
 
@@ -152,7 +153,7 @@ def _schedule_start():
 
 
 def register(api):
-    api.info(name="FreeShape GABS bridge", version="0.1.0")
+    api.info(name="FreeShape GABS bridge", version=bridge_version)
     autostart = (os.environ.get("FREESHAPE_GABS_AUTOSTART") == "1"
                  and os.environ.get("GABP_SERVER_PORT") and os.environ.get("GABP_TOKEN"))
     if getattr(api, "version", 1) >= 2:

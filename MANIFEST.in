@@ -1,1 +1,2 @@
 include tests/fixtures/bridge_box.py
+include docs/guide.md docs/capabilities.md

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "freeshape-bridge"
-version = "0.1.0"
+dynamic = ["version"]
 description = "GABP tools for FreeShape Part Studios, assemblies, and drawings"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -14,6 +14,9 @@ dependencies = ["lib-gab>=0.1,<0.2", "freeshape>=2.6,<2.8"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+
+[tool.setuptools.dynamic]
+version = {attr = "freeshape_bridge.__version__"}
 
 [tool.setuptools.package-data]
 freeshape_bridge = ["plugin/*.py"]

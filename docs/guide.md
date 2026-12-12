@@ -5,17 +5,27 @@
 ## Install with Python
 
 Use this route if you run FreeShape from Python, including on macOS or Linux.
-Clone [FreeShape](https://github.com/richiewillmott/FreeShape),
+If FreeShape and lib-gab are already installed in your environment, download
+the `.whl` file from the [latest release](https://github.com/pardeike/FreeShapeBridge/releases/latest).
+Run these commands in the download folder to install the wheel and locate the plugin.
+
+```sh
+python -m pip install freeshape_bridge-0.2.0-py3-none-any.whl
+python -c "from pathlib import Path; import freeshape_bridge as b; print(Path(b.__file__).parent / 'plugin/freeshape_gabs.py')"
+```
+
+For a source installation, clone [FreeShape](https://github.com/richiewillmott/FreeShape),
 [lib-gab-python](https://github.com/pardeike/lib-gab-python), and
 [FreeShapeBridge](https://github.com/pardeike/FreeShapeBridge) into sibling
 directories. Check out a supported FreeShape release. From FreeShapeBridge,
-run this command in the Python environment you want GABS to use:
+run this command in the Python environment you want GABS to use.
 
 ```sh
 python -m pip install -e ../FreeShape -e ../lib-gab-python -e .
 ```
 
 In FreeShape, open **Document > Plugins > Manage plugins**. Install
+the plugin from the path printed above. For a source installation, use
 `src/freeshape_bridge/plugin/freeshape_gabs.py`.
 
 Add a FreeShape entry under `games` in your GABS configuration. Set
@@ -67,7 +77,7 @@ request, keep slash names for operations.
 This example uses the Python `tool(name, **arguments)` helper in
 [the managed test](../tests/test_gabs.py). It calls MCP and decodes the result.
 Start FreeShape 2.7 through GABS with a writable bridge directory and unused filenames.
-On 2.6, start with an empty studio and omit the first and last calls to the tab and save tools.
+On 2.6, start with an empty studio and omit `freeshape_document_new` and `freeshape_document_save_new`.
 
 ```python
 from math import isclose

@@ -9,6 +9,13 @@ GABS starts the app and gives your agent the tools to work in it. FreeShapeBridg
 is the plugin that makes those tools available. Your agent can build editable
 parts, work with assemblies and drawings, and export STEP or STL files.
 
+> Check whether the lid clears all four mounting posts by at least 0.2 mm.
+> If the posts are too tall, shorten them and measure the gap again.
+
+In our [enclosure test](docs/capabilities.md#what-the-tests-prove), the
+posts went 0.5 mm into the lid. Changing one dimension left 0.25 mm
+of clearance. The lid still rested on the rim.
+
 ## Get connected
 
 1. [Install GABS and connect it to your agent](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md).
@@ -23,10 +30,10 @@ for the walkthrough. FreeShape 2.6 also works with an existing Part Studio.
 
 ### Set up FreeShape.exe on Windows
 
-1. Open a successful [Windows build](https://github.com/pardeike/FreeShapeBridge/actions/workflows/windows.yml)
-   and download **freeshape-gabs-plugin** from **Artifacts**. Extract the
-   plugin ZIP inside it. Keep `freeshape_gabs.py` and `freeshape_gabs_vendor`
-   together. The bundle includes its Python packages.
+1. [Download the plugin ZIP](https://github.com/pardeike/FreeShapeBridge/releases/latest/download/freeshape-gabs-plugin.zip).
+   Extract it into a folder such as `C:/CAD/FreeShapeBridge`. Keep
+   `freeshape_gabs.py` and `freeshape_gabs_vendor` together in that folder.
+   The ZIP includes both Python packages. You don't need a separate Python installation.
 2. Create a folder for your models and exports. In your GABS `config.json`,
    add the `freeshape` entry under `games`. Replace the three example paths
    with the executable, the extracted plugin folder, and your model folder.
@@ -56,7 +63,7 @@ FreeShape loads plugins from that folder in place of its usual plugin folder.
 
 ## Make your first part
 
-Paste this into your agent:
+Ask your agent to make a spacer.
 
 > Start FreeShape through GABS. In a new Part Studio, make a 40 × 20 mm
 > rectangle on the Top plane and extrude it 10 mm. Check that you have one
@@ -64,10 +71,16 @@ Paste this into your agent:
 > `first-part.fshape` and export `first-part.stl`.
 
 You should see the block in FreeShape and both files in your model folder.
-Then ask your agent to change the thickness to 12 mm. Watch the same feature
-update in the model tree.
+Then try a checked edit.
+
+> Change the existing extrusion to 12 mm. Before committing, verify that
+> the volume will be 9,600 mm³. Show me the change in volume.
+
+The same feature should update in FreeShape. The volume should increase
+by 1,600 mm³. The saved files still contain the original block until you
+save the model again and export a new STL.
 
 If your agent can see GABS but cannot find FreeShape, ask it to run
 `games_list` and check that the configured ID is `freeshape`.
 
-[Setup and tool reference](docs/guide.md) · [MIT license](LICENSE)
+[Verify a design](docs/guide.md#verify-a-design-through-gabs) · [Setup and tool reference](docs/guide.md) · [MIT license](LICENSE)
