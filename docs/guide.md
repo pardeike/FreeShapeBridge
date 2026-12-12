@@ -55,6 +55,160 @@ the variable with `feature/set_variable` to rebuild the dependent geometry.
 `document/undo` undoes the latest edit in the active Part Studio, including
 edits made in the desktop UI.
 
+## Verify a design through GABS
+
+Ask `games_tool_names` for up to 200 names or follow `nextCursor`. Use
+`games_tool_detail` with `tool="freeshape_document_apply"` for its schema.
+GABS exposes `document/apply` as `freeshape_document_apply`. Inside a checked
+request, keep slash names for operations.
+
+### Build, try three depths and export
+
+This example uses the Python `tool(name, **arguments)` helper in
+[the managed test](../tests/test_gabs.py). It calls MCP and decodes the result.
+Start FreeShape 2.7 through GABS with a writable bridge directory and unused filenames.
+On 2.6, start with an empty studio and omit the first and last calls to the tab and save tools.
+
+```python
+from math import isclose
+
+tool("freeshape_document_new", kind="studio", name="Spacer")
+view = tool("freeshape_document_inspect", compact=True)
+doc = view["document_id"]
+built = tool("freeshape_document_batch", document_id=doc, if_revision=view["revision"], steps=[
+    dict(operation="feature/add_variable", args=dict(name="height", expression="10 mm")),
+    dict(operation="sketch/add_rectangle", args=dict(plane="Top", width_mm=40, height_mm=20)),
+    dict(operation="feature/add_extrusion", args=dict(sketch_id={"from_step": 1}, depth="#height"),
+         expect=dict(solid_count=1, volume_mm3=8000)),
+])
+height = built["steps"][0]["feature_id"]
+measured = tool("freeshape_geometry_measure", document_id=doc, metrics=["area_mm2"])
+part, = measured["parts"]
+assert isclose(part["area_mm2"], 2800, abs_tol=.001)
+pid = part["part_id"]
+trial = tool("freeshape_configuration_probe", document_id=doc, if_revision=built["revision"],
+             cases=[dict(name=str(d), overrides={height: f"{d} mm"}, expect=dict(volume_mm3=800*d))
+                    for d in (8, 10, 12)])
+assert trial["all_passed"]
+edit = tool("freeshape_document_apply", document_id=doc, if_revision=trial["revision"],
+            operation="feature/set_variable", args=dict(feature_id=height, expression="12 mm"),
+            delta=True, expect=dict(volume_change_mm3=1600, parts=[
+                dict(part_id=pid, extent_mm=[40, 20, 12], volume_mm3=9600, valid=True, closed=True)]))
+assert edit["mutation"] == "committed"
+tool("freeshape_exchange_export_part", document_id=doc, part_id=pid, filename="spacer.step")
+tool("freeshape_document_save_new", document_id=doc, filename="spacer.fshape")
+```
+
+The trial volumes are 6,400, 8,000 and 9,600 mm³. Only the final edit changes
+the height. To edit a fixed depth instead, use `feature/set_extrusion_depth`
+with the extrusion's `feature_id` and `depth_mm`.
+
+### Measure and compare
+
+- `freeshape_document_inspect` accepts `compact=true` or `fields` from its schema.
+  Both return feature and part IDs, errors, warnings and the current revision.
+  Reinspect after a rebuild, undo, configuration change or tab replacement.
+  Keep file revisions and assembly revisions separate.
+- `freeshape_geometry_measure` totals the specified `part_ids`, or the whole studio
+  if omitted. It sums volumes even when parts overlap. A compound can contain
+  several solids. Sheet metal uses its folded solid. A surface without solids
+  or a nonpositive volume fails measurement.
+- Every part includes `solid_count`, `volume_mm3`, `min_mm`, `max_mm` and `extent_mm`.
+  Bounds follow studio axes without added shape tolerance. Optional `metrics`
+  include `area_mm2`, uniform-density `center_mm`, `face_count`, `edge_count`,
+  shell closure (`closed`) and kernel validity (`valid`). None certifies printability.
+- Use `expect` for studio counts, volume, signed `volume_change_mm3`, `no_new_errors`
+  or a list of part checks under `parts`. Each part check needs a `part_id`.
+  Counts, IDs and flags match exactly. Area and volume accept a number or
+  inclusive bounds such as `{"min":7999,"max":8001}`.
+- For each scalar, range endpoint or vector component, the allowed error is
+  `max(absolute, relative * abs(expected))`. The defaults for `expect.tolerance`
+  are `length_mm=0.001`, `area_mm2=0.001`, `volume_mm3=0.01` and `relative=0.000001`.
+  These are comparison thresholds. Kernel integration accuracy depends on the surface.
+- `freeshape_document_apply` checks the active rebuild in a scratch studio.
+  It rejects new feature errors even without expectations. Set `compact=true`
+  to omit measurements, or request `fields` from `measurements`, `features` and `parts`.
+  Set `delta=true` for added and removed IDs, signed measurement changes and error changes.
+  A moved hole can leave every reported scalar unchanged. Only `mutation="unchanged"`
+  means the edit required no native change.
+- `freeshape_configuration_probe` takes 1–16 named cases with 1–32 simultaneous
+  variable overrides each. Optional fields are `configuration`, `metrics` and `expect`.
+  Each case compares against its own configuration before overrides. Check
+  `passed`, `errors`, `failures` and any `reason`. Existing errors can survive a passing case.
+  Probes and checked edits exclude studios with derived parts or plugin features.
+
+### Recover from a failed edit
+
+The checked operations cover rectangles, circles, variables, extrusions, scoped
+cuts and additions, through-holes and fixed depth changes. A batch accepts 1–8
+steps. Use a zero-based `{"from_step":0}` for a compatible earlier sketch,
+extrusion or variable ID. A malformed step fails preflight before any edit.
+Each successful change creates one native undo step. There is no automatic rollback.
+
+A wrong volume returns an MCP tool error. Decode the JSON after ` | ` with
+`json.JSONDecoder().raw_decode`. This excerpt shows the key fields.
+
+```json
+{"code":"EXPECTATION_FAILED","mutation":"rejected","predicate":"volume_mm3",
+ "expected":9500,"actual":9600,"units":"mm3","tolerance":0.01}
+```
+
+- For `STALE_REVISION`, inspect the active studio and confirm the target again.
+  For `REBUILD_FAILED`, inspect the affected features. For `MEASUREMENT_FAILED`,
+  check `mutation` before retrying. A live measurement can fail after commit.
+- A rejected step made no change. On `committed` or `unknown`, measure the live state.
+  For batches, read `failed_step`, `committed`, `skipped` and `revision`.
+  Resume only the missing steps with current IDs. Empty delta entries are omitted.
+- Give each attempt a unique `operation_id`. If a response goes missing, call
+  `freeshape_document_outcome` with that ID. A timeout does not cancel running work.
+  The last 32 named attempts in this session replay their original outcome,
+  including rejections. For `UNKNOWN`, inspect before retrying. Use a fresh ID
+  for a corrected attempt. Time limits apply between cases or steps. A kernel
+  call can run beyond five seconds.
+
+### Check the actual geometry
+
+Call `freeshape_geometry_topology` with `document_id`, `part_id` and these filters
+to find Ø4 mm cylinders parallel to Z.
+
+```json
+{"kind":"faces","surface":"cylinder","parallel":[0,0,1],"radius_mm":2,"tolerance_mm":0.01}
+```
+
+Follow `cursor` while `truncated` is true. Keep the revision and filters unchanged.
+Pages contain at most 100 results. Planar normals follow face orientation.
+`reversed` is relative to the underlying surface. Cylinders report the surface
+axis and axis point. Split faces have separate IDs. For edges use `kind="edges"`
+and optionally `length_mm`. Pick explicit IDs from the latest selection.
+After a stale selection, compare the candidate descriptors and query again.
+
+For each expected hole, call `freeshape_geometry_passage` with the same IDs,
+`start_mm=[6,6,-1]`, `end_mm=[6,6,11]` and `radius_mm=1.99` for a 10 mm block.
+`clear` means the probe found no solid obstruction. `through_verified` also
+requires a full inward cylindrical wall on that axis and a probe spanning
+the part. Split or interrupted walls can give inconclusive results.
+Use `freeshape_sketch_inspect` with `document_id` and `sketch_id` for constraints,
+degrees of freedom, region areas, expressions and dependent features.
+
+Use `freeshape_assembly_clearance` with `document_id`, assembly `revision`,
+`instance_ids` and `clearance_mm`. Set `against_rest=true` to include unselected
+instances. Use `exclude` for pairs that intentionally touch. The default length
+tolerance is 0.0001 mm. Results distinguish overlap, contact, insufficient gap,
+clear and indeterminate pairs. Distant pairs can report only `gap_lower_bound_mm`.
+Check `truncated` at the 64-pair limit. A revolute `mate_id` and up to 12 relative
+`angles_degrees` sample isolated positions, with at most 128 pair checks in total.
+Samples establish clearance only at those poses.
+
+For a visual check, call `freeshape_geometry_preview` with `document_id`,
+`part_ids`, `view` and a new PNG `filename` in the workspace. The 512 × 512
+preview supports front, right, top and isometric views, up to 16 parts and
+30,000 triangles. It leaves the desktop camera and selection alone.
+
+For local profiling, set `FREESHAPE_BRIDGE_TIMINGS` to a writable log path.
+Each checked request logs dispatch, computation, measurement and serialization
+times, the operation, code, requested step count and encoded payload bytes.
+This excludes MCP framing. See [measurements and limitations](capabilities.md).
+
 ## Document tabs
 
 FreeShape's plugin host API v2 enables `document/list`, `document/activate`,
