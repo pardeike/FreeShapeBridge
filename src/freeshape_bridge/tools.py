@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, versions
+from . import assemblies, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, versions, verification
 
 
 def _schema(**properties):
@@ -30,6 +30,7 @@ def _inspect(window):
     doc = _document(window)
     return {
         "document_id": doc.uid,
+        "revision": verification.revision(doc),
         "name": doc.name,
         "dirty": doc.dirty,
         "configuration": doc.active_config(),
@@ -343,6 +344,31 @@ def register_tools(server, window, dispatch, host=None):
             _schema(kind={"type": "string", "enum": ["studio", "assembly"]}, name={"type": "string"}),
             lambda args: dispatch(lambda: new_document(args["kind"], args["name"])),
         ))
+
+    measure_schema = _schema(document_id={"type": "string"})
+    measure_schema["properties"].update(
+        part_ids={"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string"}},
+        metrics={"type": "array", "minItems": 1, "uniqueItems": True,
+                 "items": {"type": "string", "enum": list(verification.METRICS)}})
+
+    def measure(args):
+        if "document_id" not in args or args.keys() - measure_schema["properties"].keys():
+            raise ToolError("Provide document_id and optional part_ids and metrics.")
+        for key in ("part_ids", "metrics"):
+            if key in args:
+                verification.strings(args[key], key)
+
+        def on_main_thread():
+            doc = _document(window)
+            _require_edit(window, doc, args["document_id"])
+            return verification.measure(doc, args.get("part_ids"), args.get("metrics"))
+
+        return dispatch(on_main_thread)
+
+    server.register_tool(Tool(
+        "geometry/measure", "Measure selected Part Studio parts or all parts in mm. Inspect again for current IDs.",
+        measure_schema, measure,
+    ))
 
     def inspect(args):
         if args:

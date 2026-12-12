@@ -134,6 +134,12 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
                 assert initial["active"] and initial["kind"] == "studio"
             view = tool("freeshape_document_inspect")
             assert view["parts"] and not view["errors"]
+            schema = tool("games_tool_detail", tool="freeshape_geometry_measure")
+            assert "part_ids" in json.dumps(schema) and "area_mm2" in json.dumps(schema)
+            measured = tool("freeshape_geometry_measure", document_id=view["document_id"],
+                            metrics=["area_mm2", "valid"])
+            assert measured["revision"] == view["revision"]
+            assert measured["parts"][0]["volume_mm3"] == pytest.approx(view["parts"][0]["volume_mm3"])
             updated = tool("freeshape_feature_set_extrusion_depth", document_id=view["document_id"],
                            feature_id="F2", depth_mm=36)
             assert not updated["errors"]
