@@ -49,13 +49,15 @@ def part_metrics(part, metrics):
     result = dict(part_id=part.id, solid_count=len(solids), volume_mm3=K.volume(shape),
                   min_mm=list(bounds[:3]), max_mm=list(bounds[3:]),
                   extent_mm=[b-a for a, b in zip(bounds, bounds[3:])])
+    if result["volume_mm3"] <= 0:
+        raise ValueError("Nonpositive solid volume")
     if "area_mm2" in metrics or "center_mm" in metrics:
         props = K.mass_props(shape)
         if "area_mm2" in metrics:
+            if props["area"] <= 0:
+                raise ValueError("Nonpositive solid area")
             result["area_mm2"] = props["area"]
         if "center_mm" in metrics:
-            if result["volume_mm3"] <= 0:
-                raise ValueError("Center requires positive volume")
             result["center_mm"] = props["centroid"].tolist()
     if "face_count" in metrics:
         result["face_count"] = len(K.faces(shape))

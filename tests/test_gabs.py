@@ -223,7 +223,7 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
                  part_id=new_part["id"], filename="solid.step")
             imported = K.import_step(str(tmp_path / "solid.step"))
             assert len(imported) == 1
-            assert K.volume(imported[0]) == pytest.approx(1600)
+            assert K.volume(imported[0]) == pytest.approx(1600, abs=1e-5)
             for actual, expected in zip(K.bbox(imported[0]),
                                         K.bbox(reloaded.state.parts[new_part["id"]].shape)):
                 assert actual == pytest.approx(expected, abs=1e-6)
@@ -232,6 +232,7 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             mesh = (tmp_path / "solid.stl").read_bytes()
             triangles = int.from_bytes(mesh[80:84], "little")
             assert triangles == 12 and len(mesh) == 84 + 50 * triangles
+            _verify_mesh(mesh, 1600)
             for filename in ("solid.stl", "../outside.stl"):
                 rejected = rpc("tools/call", {
                     "name": "freeshape_exchange_export_part",
@@ -843,3 +844,53 @@ def _verify_batch(tool, rpc, tmp_path):
     timing = json.loads((tmp_path / "timings.jsonl").read_text().splitlines()[-1])
     assert timing["steps"] == 2 and timing["measurement_ms"] > 0 and timing["response_bytes"] > 0
     assert "args" not in timing and "document_id" not in timing
+    doc_id = studio["document_id"]
+    change = dict(document_id=doc_id, if_revision=built["revision"],
+                  operation="feature/set_extrusion_depth",
+                  args=dict(feature_id=built["steps"][1]["feature_id"], depth_mm=12),
+                  expect=dict(volume_mm3=9500), delta=True)
+    failed = rpc("tools/call", {"name": "freeshape_document_apply", "arguments": change})
+    assert failed["isError"]
+    detail, _ = json.JSONDecoder().raw_decode(failed["content"][0]["text"].split(" | ", 1)[1])
+    assert detail["code"] == "EXPECTATION_FAILED" and detail["mutation"] == "rejected"
+    assert detail["actual"] == pytest.approx(9600) and detail["revision"] == built["revision"]
+    change["expect"]["volume_mm3"] = 9600
+    edited = tool("freeshape_document_apply", **change)
+    assert edited["delta"]["changed"][0]["volume_mm3"] == pytest.approx(1600)
+    undo = tool("freeshape_document_undo", document_id=doc_id)
+    assert undo["parts"][0]["volume_mm3"] == pytest.approx(8000)
+    points = [(6, 6), (34, 6), (6, 14), (34, 14)]
+    steps = []
+    for x, y in points:
+        steps.append(dict(operation="sketch/add_circle",
+                          args=dict(plane="Top", center_x_mm=x, center_y_mm=y, diameter_mm=4)))
+        steps.append(dict(operation="feature/add_through_hole",
+                          args=dict(sketch_id={"from_step": len(steps)-1}, diameter_mm=4)))
+    steps[-1]["expect"] = dict(volume_mm3=8000-160*pi)
+    drilled = tool("freeshape_document_batch", document_id=doc_id, if_revision=undo["revision"], steps=steps)
+    assert drilled["committed"] == list(range(8))
+    target = dict(document_id=doc_id, part_id=part["part_id"])
+    faces = tool("freeshape_geometry_topology", **target, kind="faces", surface="cylinder",
+                 radius_mm=2, parallel=[0, 0, 1], tolerance_mm=.01)
+    assert sorted(tuple(f["axis_point_mm"][:2]) for f in faces["items"]) == sorted(points)
+    for x, y in points:
+        result = tool("freeshape_geometry_passage", **target, start_mm=[x, y, -1],
+                      end_mm=[x, y, 11], radius_mm=1.99)
+        assert result["through_verified"]
+
+
+def _verify_mesh(mesh, expected_volume):
+    from collections import Counter
+    from struct import iter_unpack
+    import numpy as np
+
+    edges = Counter()
+    volume = 0.
+    for row in iter_unpack("<12fH", mesh[84:]):
+        a, b, c = row[3:6], row[6:9], row[9:12]
+        normal = np.cross(np.subtract(b, a), np.subtract(c, a))
+        assert np.isfinite(row).all() and np.linalg.norm(normal) > 0
+        edges.update([(a, b), (b, c), (c, a)])
+        volume += np.dot(a, np.cross(b, c)) / 6
+    assert all(n == edges[b, a] == 1 for (a, b), n in edges.items())
+    assert volume == pytest.approx(expected_volume, abs=.001)

@@ -1,5 +1,8 @@
 """Evaluate bounded variable sweeps on fresh, unregistered Part Studios."""
+from contextlib import contextmanager
 from time import monotonic
+
+from freeshape import kernel as K
 
 from lib_gab import ToolError
 
@@ -44,12 +47,30 @@ def validate(cases):
             assertions.validate(case["expect"])
 
 
+@contextmanager
+def _trial_caches():
+    # Keep speculative shapes out of the main-thread kernel caches. Never
+    # swap the STEP import cache shared with the background file reader.
+    saved = {k: getattr(K, k) for k in ("_VOLUME_CACHE", "_FACE_INFO", "_ADJ_CACHE",
+                                       "_ROD_CACHE", "_FONT_CACHE") if hasattr(K, k)}
+    try:
+        for key, cache in saved.items():
+            setattr(K, key, type(cache)())
+        yield
+    finally:
+        for key, cache in saved.items():
+            setattr(K, key, cache)
+
+
 def run_case(doc, case, baseline):
     with checked.isolated(doc) as scratch:
         if "configuration" in case:
             if case["configuration"] not in scratch.config_names():
                 raise ToolError("Unknown configuration.")
-            scratch.configs["active"] = scratch.config_names().index(case["configuration"])
+            if case["configuration"] != doc.active_config():
+                scratch.configs["active"] = scratch.config_names().index(case["configuration"])
+                scratch.rebuild()
+                baseline = V.measure(scratch)
         row = scratch._config_row()
         names = set()
         for fid, expr in case["overrides"].items():
@@ -76,7 +97,10 @@ def run_case(doc, case, baseline):
         variables = dict(scratch.state.vars)
         if not all(map(assertions.number, variables.values())):
             raise ToolError("Nonfinite variable result.")
-        return dict(name=case["name"], passed=not failed and not scratch.errors, variables=variables,
+        old = baseline["errors"].items()
+        new = measured["errors"].items()
+        return dict(name=case["name"], passed=not failed and not (new - old), variables=variables,
+                    existing_errors=dict(old & new), new_errors=dict(new - old),
                     measurements=measured, errors=dict(scratch.errors), failures=failed)
 
 
@@ -96,7 +120,8 @@ def probe(window, args, cancelled=None):
         if (cancelled and cancelled()) or monotonic() > deadline:
             raise ToolError("CANCELLED: trial stopped between cases. Try fewer cases.")
         try:
-            results.append(run_case(doc, case, baseline))
+            with _trial_caches():
+                results.append(run_case(doc, case, baseline))
         except Exception as exc:
             results.append(dict(name=case["name"], passed=False, reason=str(exc)))
     if window.doc is not doc or V.revision(doc) != baseline["revision"]:

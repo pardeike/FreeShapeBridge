@@ -1,5 +1,6 @@
 """Orthographic software previews from FreeShape display meshes."""
 import numpy as np
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from PySide6.QtGui import QImage
 from freeshape import kernel as K
 from lib_gab import ToolError
@@ -53,7 +54,7 @@ def render(doc, part_ids, view, filename):
     ids = verification.strings(part_ids, "part IDs")
     if len(ids) > 16 or set(ids) - doc.state.parts.keys() or not isinstance(view, str) or view not in VIEWS:
         raise ToolError("Choose a supported view and up to 16 current parts.")
-    meshes = [K.tessellate(doc.state.parts[pid].shape) for pid in ids]
+    meshes = [K.tessellate(BRepBuilderAPI_Copy(doc.state.parts[pid].shape).Shape()) for pid in ids]
     if not 0 < sum(len(m.tris) for m in meshes) <= 30000:
         raise ToolError("Unsupported preview. Select between 1 and 30000 triangles.")
     image = rasterize(np.concatenate([m.verts[m.tris] for m in meshes]), view)

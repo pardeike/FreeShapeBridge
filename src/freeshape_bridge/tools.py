@@ -388,7 +388,7 @@ def register_tools(server, window, dispatch, host=None):
                topology.query, dict(part_id=text, kind={"enum": ["faces", "edges"]}),
                dict(surface=text, parallel=vector, radius_mm=number, tolerance_mm=number,
                     length_mm=number, cursor=text, limit={"type": "integer", "minimum": 1, "maximum": 100}))
-    query_tool("geometry/passage", "Check a cylindrical clearance in studio mm. Span both ends of a hole.",
+    query_tool("geometry/passage", "Span the part in studio mm. Check through_verified for a bore. A clear path can miss the part.",
                topology.passage, dict(part_id=text, start_mm=vector, end_mm=vector, radius_mm=number))
     query_tool("sketch/inspect", "Check sketch constraints, regions in mm² and driving expressions.",
                topology.sketch, dict(sketch_id=text))

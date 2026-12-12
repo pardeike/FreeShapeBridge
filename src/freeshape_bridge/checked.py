@@ -38,6 +38,9 @@ def validate_step(step):
             valid = assertions.number(value) and abs(value) <= 1e9
         elif key.endswith("_mm") or (key == "depth" and not isinstance(value, str)):
             valid = assertions.number(value) and 0 < value <= 1e9
+        elif key == "name":
+            valid = (isinstance(value, str) and bool(value) and not value[0].isdigit()
+                     and value.replace("_", "a").isalnum())
         else:
             valid = isinstance(value, str) and bool(value.strip())
         if not valid:
@@ -94,7 +97,9 @@ class EditError(ToolError):
 def fail(doc, request, code, mutation, reason, **values):
     args = request.get("args")
     target = args.get("feature_id") if isinstance(args, dict) else None
-    detail = dict(code=code, operation=request.get("operation"), mutation=mutation,
+    target = target if isinstance(target, str) else None
+    operation = request.get("operation")
+    detail = dict(code=code, operation=operation if isinstance(operation, str) else None, mutation=mutation,
                   predicate="operation", expected="success", actual=str(reason), units=None,
                   tolerance=None, target_id=target or doc.uid, feature_ids=[target] if target else [],
                   revision=V.revision(doc), document_id=doc.uid,
@@ -174,6 +179,9 @@ def apply(window, request):
     except Exception as exc:
         if str(exc).startswith(("MEASUREMENT_FAILED", "UNSUPPORTED")):
             code = str(exc).split()[0].rstrip(":")
+        failed_id = str(exc).partition(":")[0]
+        if code == "REBUILD_FAILED" and doc.feature(failed_id):
+            fail(doc, request, code, mutation, str(exc), feature_ids=[failed_id])
         fail(doc, request, code, mutation, str(exc))
 
 

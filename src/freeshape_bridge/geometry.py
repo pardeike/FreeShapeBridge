@@ -1,5 +1,6 @@
 """Describe current solid edges and turn selections into native feature references."""
 
+import json
 from uuid import uuid4
 
 from freeshape import features as F, kernel as K
@@ -17,7 +18,7 @@ def _part(doc, part_id):
     return part
 
 
-def list_edges(doc, part_id, *, selection_id=None):
+def list_edges(doc, part_id, *, selection_id=None, candidates_only=False):
     part = _part(doc, part_id)
     if F.is_compound_part(part) or len(K.solids(part.shape)) != 1:
         raise ToolError("Select a part with a single solid.")
@@ -45,6 +46,11 @@ def list_edges(doc, part_id, *, selection_id=None):
             item["radius_mm"] = info["r"]
             item["circle_centre_mm"] = info["center"]
         result.append(item)
+        if candidates_only and len(result) > 8:
+            break
+    if candidates_only:
+        return {"candidates": [{k: v for k, v in row.items() if k != "edge_id"} for row in result[:8]],
+                "truncated": len(result) > 8, "revision": revision(doc)}
     doc._bridge_edge_selection = (part.id, part.shape, revision(doc), selected)
     return {"part_id": part.id, "edges": result}
 
@@ -58,7 +64,9 @@ def edge_references(doc, part_id, edge_ids):
     selection = getattr(doc, "_bridge_edge_selection", None)
     if (selection is None or selection[0] != part.id or selection[1] is not part.shape
             or selection[2] != revision(doc) or set(edge_ids) - selection[3].keys()):
-        raise ToolError("The edge selection changed. List the part's edges again.")
+        candidates = list_edges(doc, part_id, candidates_only=True)
+        raise ToolError("The edge selection changed. List the part's edges again. | " +
+                        json.dumps(candidates, allow_nan=False, separators=(",", ":")))
     refs = []
     for edge_id in edge_ids:
         edge = selection[3][edge_id]

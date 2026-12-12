@@ -2,7 +2,10 @@
 from freeshape.sketch import Sketch
 import hashlib
 import json
-from math import dist, hypot, isfinite
+from itertools import product
+from math import dist, hypot, isfinite, isclose, tau
+
+import numpy as np
 
 from freeshape import kernel as K
 from freeshape.expr import var_names
@@ -17,6 +20,26 @@ def vector(value):
     return isinstance(value, list) and len(value) == 3 and all(number(x) and abs(x) <= 1e9 for x in value)
 
 
+def _through_wall(shape, start, end, radius):
+    """Conservative proof for a complete straight bore. Split walls may be inconclusive."""
+    direction = np.subtract(end, start)
+    length = np.linalg.norm(direction)
+    axis = direction / length
+    projections = [(corner - np.asarray(start)) @ axis for corner in product(*zip(*K.bbox(shape)))]
+    if min(projections) < -1e-6 or max(projections) > length + 1e-6:
+        return False
+    for face in K.faces(shape):
+        info = K.face_info(face)
+        if "axis" not in info:
+            continue
+        point, normal, r, low, high, inward = K.cylinder_face_frame(face)
+        if (inward and r >= radius and abs(normal @ axis) >= 1 - 1e-10
+                and np.linalg.norm(np.cross(point - start, axis)) <= 1e-6
+                and isclose(info["area"], tau * r * (high - low), rel_tol=1e-7)):
+            return True
+    return False
+
+
 def passage(doc, part_id, start_mm, end_mm, radius_mm):
     if (not vector(start_mm) or not vector(end_mm) or dist(start_mm, end_mm) < 1e-6
             or not number(radius_mm) or not 1e-6 < radius_mm <= 1e9):
@@ -28,12 +51,14 @@ def passage(doc, part_id, start_mm, end_mm, radius_mm):
     try:
         probe = K.cylinder(start_mm, direction, radius_mm, hypot(*direction))
         common = K.common(part.shape, probe, check=True)
-        volume = K.volume(common) if K.solids(common) else 0
-        if not isfinite(volume) or volume < 0:
+        blocked = bool(K.solids(common))
+        through = not blocked and _through_wall(part.shape, start_mm, end_mm, radius_mm)
+        volume = K.volume(common) if blocked else 0
+        if not isfinite(volume) or (blocked and volume <= 0):
             raise ValueError("Invalid intersection volume")
     except Exception as exc:
         raise ToolError(f"MEASUREMENT_FAILED: {exc}") from exc
-    return dict(part_id=part_id, revision=verification.revision(doc), clear=not K.solids(common),
+    return dict(part_id=part_id, revision=verification.revision(doc), clear=not blocked, through_verified=through,
                 obstruction_mm3=volume, frame="studio")
 
 

@@ -238,8 +238,11 @@ def test_hole_positions_passage_and_paging(block):
     assert not second["truncated"]
     faces = first["items"] + second["items"]
     assert sorted(tuple(f["axis_point_mm"][:2]) for f in faces) == sorted(points)
-    for x,y in points:
-        assert topology.passage(doc, pid, [x, y, -1], [x, y, 11], 1.99)["clear"]
+    for x, y in points:
+        assert topology.passage(doc, pid, [x, y, -1], [x, y, 11], 1.99)["through_verified"]
+    outside = topology.passage(doc, pid, [45, 6, -1], [45, 6, 11], 1)
+    assert outside["clear"] and not outside["through_verified"]
+    assert not topology.passage(doc, pid, [6, 6, 1], [6, 6, 5], 1)["through_verified"]
     assert not topology.passage(doc, pid, [15, 10, -1], [15, 10, 11], 1)["clear"]
     assert topology.sketch(doc, sid)["degrees_of_freedom"] == 0
     doc.undo()
@@ -289,3 +292,98 @@ def test_offscreen_preview(block, tmp_path, monkeypatch):
     with pytest.raises(ToolError, match="already exists"):
         preview.render(window.doc, [pid], "top", "top.png")
     assert V.revision(window.doc) == before
+
+
+def test_adjacency_and_compound(block):
+    from freeshape import kernel as K
+    from freeshape_bridge import topology
+    window, _, pid = block
+    faces = topology.query(window.doc, pid, "faces")["items"]
+    assert len(faces) == 6 and all(len(set(f["adjacent_faces"])) == 4 for f in faces)
+    other = K.cylinder([50, 0, 0], [0, 0, 1], 2, 4)
+    shape = K.compound([window.doc.state.parts[pid].shape, other])
+    metrics = V.part_metrics(SimpleNamespace(id="two", shape=shape), ["closed", "valid"])
+    assert metrics["solid_count"] == 2 and metrics["closed"] and metrics["valid"]
+    with pytest.raises(ToolError, match="Invalid"):
+        topology.query(window.doc, pid, "edges", length_mm=float("inf"))
+
+
+def test_typed_edit_reference(block):
+    from freeshape_bridge import batch
+    window, _, _ = block
+    steps = [
+        dict(operation="sketch/add_rectangle", args=dict(plane="Top", width_mm=40, height_mm=20)),
+        dict(operation="feature/add_extrusion", args=dict(sketch_id={"from_step": 0}, depth=10)),
+        dict(operation="feature/set_extrusion_depth", args=dict(feature_id={"from_step": 0}, depth_mm=12)),
+    ]
+    with pytest.raises(ToolError, match="prior source"):
+        batch.preflight(steps)
+    steps[2]["args"]["feature_id"]["from_step"] = 1
+    result = batch.run(window, dict(document_id=window.doc.uid, if_revision=V.revision(window.doc), steps=steps))
+    assert result["steps"][2]["delta"]["changed"][0]["volume_mm3"] == pytest.approx(1600)
+
+
+def test_stale_edges_after_undo_and_sheet_measurement(block):
+    import json
+    from freeshape_bridge import geometry
+    window, fid, pid = block
+    doc = window.doc
+    old = geometry.list_edges(doc, pid)["edges"][0]["edge_id"]
+    tools._depth(doc, fid, 12)
+    doc.undo()
+    current = geometry.list_edges(doc, pid)["edges"][0]["edge_id"]
+    with pytest.raises(ToolError) as error:
+        geometry.edge_references(doc, pid, [old])
+    refresh = json.loads(str(error.value).split(" | ")[1])
+    assert refresh["truncated"] and len(refresh["candidates"]) == 8
+    assert geometry.edge_references(doc, pid, [current])
+    sheet = Document()
+    sketch = tools._rectangle(sheet, "Top", 40, 20)
+    tools._add_sheet_base(sheet, sketch["feature_id"], 1, 1, .4)
+    assert V.measure(sheet)["volume_mm3"] == pytest.approx(800)
+
+
+def test_failed_live_measurement_reports_commit(block, monkeypatch):
+    from freeshape_bridge import checked
+    window, _, _ = block
+    args = request(*block)
+    measure = V.measure
+
+    def fail_live(doc, **kwargs):
+        if doc is window.doc and V.revision(doc) != args["if_revision"]:
+            raise ToolError("MEASUREMENT_FAILED after commit")
+        return measure(doc, **kwargs)
+
+    monkeypatch.setattr(V, "measure", fail_live)
+    with pytest.raises(checked.EditError) as error:
+        checked.apply(window, args)
+    assert error.value.detail["mutation"] == "committed"
+    assert measure(window.doc)["volume_mm3"] == pytest.approx(9600)
+
+
+def test_trial_configuration_baseline_and_exception(monkeypatch):
+    from freeshape import kernel as K
+    from freeshape_bridge import trials
+    doc = Document()
+    tools._variable(doc, "offset", "0 mm")
+    fid = tools._variable(doc, "height", "10 mm")["feature_id"]
+    sketch = tools._rectangle(doc, "Top", 40, 20)
+    tools._extrusion(doc, sketch["feature_id"], "#offset + #height")
+    doc.set_configs([dict(name="plain"), dict(name="tall", vars={"offset": "5 mm"})])
+    window = SimpleNamespace(doc=doc, mode="idle", selection=["F1"])
+    case = dict(name="long", overrides={fid: "12 mm"}, configuration="tall",
+                expect=dict(volume_change_mm3=1600, volume_mm3=13600))
+    args = dict(document_id=doc.uid, if_revision=V.revision(doc), cases=[case])
+    assert trials.probe(window, args)["all_passed"]
+    original = K._VOLUME_CACHE
+    before = doc._snapshot(), list(doc._undo), list(doc._redo), doc.dirty, V.revision(doc)
+
+    def fail(scratch):
+        assert scratch is not doc and K._VOLUME_CACHE is not original
+        raise RuntimeError("injected trial failure")
+
+    monkeypatch.setattr(Document, "rebuild", fail)
+    result = trials.probe(window, args)
+    assert result["cases"][0]["reason"] == "injected trial failure"
+    assert K._VOLUME_CACHE is original and window.selection == ["F1"]
+    assert before == (doc._snapshot(), doc._undo, doc._redo, doc.dirty, V.revision(doc))

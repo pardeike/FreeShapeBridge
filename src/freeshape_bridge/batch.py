@@ -7,6 +7,13 @@ from lib_gab import ToolError
 from . import checked, verification
 
 LIMIT = 8
+REFERENCES = {
+    "feature/add_extrusion": ("sketch_id", ("sketch/add_rectangle", "sketch/add_circle")),
+    "feature/add_through_hole": ("sketch_id", ("sketch/add_circle",)),
+    "feature/extrude_into_part": ("sketch_id", ("sketch/add_rectangle", "sketch/add_circle")),
+    "feature/set_extrusion_depth": ("feature_id", ("feature/add_extrusion", "feature/extrude_into_part")),
+    "feature/set_variable": ("feature_id", ("feature/add_variable",)),
+}
 
 
 def schema():
@@ -16,10 +23,12 @@ def schema():
     step["required"] = ["operation", "args"]
     for variant in step["oneOf"]:
         properties = variant["properties"]["args"]["properties"]
-        if "sketch_id" in properties:
+        operation = variant["properties"]["operation"]["const"]
+        if operation in REFERENCES:
+            key, _ = REFERENCES[operation]
             ref = checked.object_schema({"from_step": dict(type="integer", minimum=0, maximum=LIMIT-2)},
                                         ["from_step"])
-            properties["sketch_id"] = {"anyOf": [properties["sketch_id"], ref]}
+            properties[key] = {"anyOf": [properties[key], ref]}
     return checked.object_schema(dict(document_id={"type": "string"}, if_revision={"type": "string"},
                                       steps=dict(type="array", minItems=1, maxItems=LIMIT, items=step)),
                                  ["document_id", "if_revision", "steps"])
@@ -33,13 +42,14 @@ def preflight(steps):
             raise ToolError(f"Invalid fields on step {index}.")
         candidate = deepcopy(step)
         args = candidate.get("args")
-        if isinstance(args, dict) and isinstance(args.get("sketch_id"), dict):
-            ref = args["sketch_id"]
+        key, sources = REFERENCES.get(str(candidate.get("operation")), (None, ()))
+        if key and isinstance(args, dict) and isinstance(args.get(key), dict):
+            ref = args[key]
             source = ref.get("from_step")
             if (set(ref) != {"from_step"} or type(source) is not int or not 0 <= source < index
-                    or not steps[source]["operation"].startswith("sketch/")):
-                raise ToolError(f"Step {index} needs a prior sketch step.")
-            args["sketch_id"] = "pending"
+                    or steps[source]["operation"] not in sources):
+                raise ToolError(f"Step {index} needs a prior source for {key}.")
+            args[key] = "pending"
         checked.validate_step(candidate)
 
 
@@ -56,8 +66,9 @@ def run(window, request):
     deadline = monotonic() + 5
     for index, step in enumerate(steps):
         args = dict(step["args"])
-        if isinstance(args.get("sketch_id"), dict):
-            args["sketch_id"] = results[args["sketch_id"]["from_step"]]["feature_id"]
+        key, _ = REFERENCES.get(step["operation"], (None, ()))
+        if key and isinstance(args.get(key), dict):
+            args[key] = results[args[key]["from_step"]]["feature_id"]
         edit = dict(step, args=args, document_id=request["document_id"],
                     if_revision=revision, compact=True, delta=True)
         try:
@@ -72,9 +83,12 @@ def run(window, request):
                           skipped=list(range(index+1, len(steps))),
                           next_action="Inspect the final revision. Resume at the first uncommitted step.")
             raise checked.EditError(f"Batch stopped at step {index}", detail) from exc
+        # The envelope owns the document ID. Empty delta entries imply no change.
+        del result["document_id"]
+        result["delta"] = {k: v for k, v in result["delta"].items() if v and k != "geometry_equality"}
         results.append(result)
         if result["mutation"] == "committed":
             committed.append(index)
         revision = result["revision"]
     return dict(document_id=doc.uid, revision=verification.revision(doc), steps=results,
-                committed=committed, skipped=[], atomic=False)
+                committed=committed, skipped=[], atomic=False, geometry_equality="not_checked")

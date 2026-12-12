@@ -1,5 +1,5 @@
 """Read-only assembly clearance checks in world millimetres."""
-from itertools import combinations, islice
+from itertools import chain, combinations, islice, product
 from math import hypot, radians
 
 import numpy as np
@@ -24,12 +24,19 @@ def _pair(first, second, clearance, tolerance):
             volume = K.volume(common)
             if not number(volume) or volume <= 0:
                 raise ValueError("Invalid intersection volume.")
+    # Distant pairs need neither a Boolean nor a distance solve. Keep exact
+    # gaps for nearby clear pairs, including the tolerance boundary.
+    if lower_bound > clearance + max(1., tolerance):
+        return dict(classification="clear", gap_mm=None, gap_lower_bound_mm=lower_bound,
+                    common_mm3=0., witnesses_mm=None)
     distance = BRepExtrema_DistShapeShape(a, b)
     if not distance.IsDone() or not distance.NbSolution():
         raise ValueError("No distance solution.")
     gap = distance.Value()
     if not number(gap) or gap < 0:
         raise ValueError("Invalid distance.")
+    if 0 < volume <= tolerance**3:
+        raise ValueError("Intersection below the volume resolution.")
     if volume > 0:
         kind = "overlap"
     elif gap <= tolerance:
@@ -49,7 +56,7 @@ def check(doc, instance_ids, revision, clearance_mm, *, tolerance_mm=.0001, agai
     ids = [row["id"] for row in doc.instances]
     if selected - set(ids) or (len(selected) < 2 and not against_rest):
         raise ToolError("Select known instances to compare.")
-    if (not number(clearance_mm) or not number(tolerance_mm) or clearance_mm < 0 or tolerance_mm < 0
+    if (not number(clearance_mm) or not number(tolerance_mm) or clearance_mm < 0 or not 0 <= tolerance_mm <= 1e9
             or type(against_rest) is not bool or type(limit) is not int or not 1 <= limit <= 64):
         raise ToolError("Provide nonnegative distances and a pair limit from 1 to 64.")
     excluded = set()
@@ -59,8 +66,11 @@ def check(doc, instance_ids, revision, clearance_mm, *, tolerance_mm=.0001, agai
         if len(strings(pair, "excluded IDs")) != 2 or set(pair) - set(ids):
             raise ToolError("Exclude pairs of known instances.")
         excluded.add(frozenset(pair))
-    candidates = ((a,b) for a,b in combinations(ids if against_rest else instance_ids, 2)
-                  if (a in selected or b in selected) and frozenset((a,b)) not in excluded)
+    comparisons = combinations(instance_ids, 2)
+    if against_rest:
+        rest = [iid for iid in ids if iid not in selected]
+        comparisons = chain(comparisons, product(instance_ids, rest))
+    candidates = ((a, b) for a, b in comparisons if frozenset((a, b)) not in excluded)
     pairs = list(islice(candidates, limit+1))
     response = dict(revision=revision, document_id=doc.uid, clearance_mm=clearance_mm,
                     tolerance_mm=tolerance_mm, frame="assembly", truncated=len(pairs) > limit)

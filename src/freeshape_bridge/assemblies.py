@@ -23,7 +23,11 @@ def active(window):
 def revision(doc):
     if not hasattr(doc, "_bridge_session"):
         doc._bridge_session = uuid4().hex
-    return sha256((doc._bridge_session + doc._snapshot()).encode()).hexdigest()
+    # The native snapshot omits resolved links. A source rebuild can replace
+    # their geometry without changing any instance, mate or placement.
+    links = [(iid, hash(part.shape)) for iid, part in sorted(doc.parts.items())]
+    state = json.dumps([links, doc.errors], sort_keys=True)
+    return sha256((doc._bridge_session + doc._snapshot() + state).encode()).hexdigest()
 
 
 def require_revision(doc, expected):
