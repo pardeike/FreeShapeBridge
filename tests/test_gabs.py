@@ -595,6 +595,8 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch, headless):
                 _verify_restart(tool, tmp_path)
                 from profile_designs import verify_designs
                 verify_designs(tool, tmp_path, _verify_mesh)
+                from manufacturing_workflow import verify_manufacturing
+                verify_manufacturing(tool, tmp_path)
                 status = tool("freeshape_session_status")
                 assert not status["desktop_loaded"] and not status["widgets_loaded"]
                 assert not settings.exists()

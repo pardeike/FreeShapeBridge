@@ -21,7 +21,7 @@ def revision(doc):
     marker = getattr(doc, "_bridge_state", None)
     if marker is None or marker[0]() is not doc.state:
         marker = doc._bridge_state = (weakref.ref(doc.state), uuid4().hex)
-    fields = [marker[1], doc.uid, doc.features, doc.configs, doc.rollback, doc.part_overrides, doc.errors]
+    fields = [marker[1], doc.uid, doc.features, doc.configs, doc.rollback, doc.part_overrides, doc.errors, doc.named_views]
     return hashlib.sha256(json.dumps(fields, sort_keys=True, default=str).encode()).hexdigest()[:32]
 
 

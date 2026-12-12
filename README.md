@@ -27,6 +27,9 @@ Try a design that needs more than one session.
 After restarting, ask your agent to reopen the file, raise only the lid
 by 2 mm and export both parts. [See how the bridge checks the result](docs/capabilities.md#what-the-tests-prove).
 
+With FreeShape 3.2 you can also ask for a frame cut list, a row of
+mounting holes with nut pockets, or a [stress or heat estimate](docs/guide.md#manufacturing-and-simulation).
+
 ## Get connected
 
 1. [Install GABS and connect it to your agent](https://github.com/pardeike/GABS/blob/main/docs/AI_CLIENT_SETUP.md).

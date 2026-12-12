@@ -10,13 +10,32 @@ VIEWS = {"front": (0, -1, 0), "top": (0, 0, 1), "right": (1, 0, 0), "isometric":
 SIZE = 512
 
 
-def rasterize(triangles, view, colors):
-    eye = np.array(VIEWS[view], float)
+def rotation(direction):
+    eye = np.array(direction, float)
     eye /= np.linalg.norm(eye)
-    up = (0, 1, 0) if view == "top" else (0, 0, 1)
+    up = (0, 1, 0) if abs(eye[2]) > .99999 else (0, 0, 1)
     right = np.cross(up, eye)
     right /= np.linalg.norm(right)
-    screen = triangles @ np.stack([right, np.cross(right, eye), eye]).T
+    return np.stack([right, np.cross(right, eye), eye])
+
+
+def save_view(doc, name, direction):
+    from .topology import vector
+    if not isinstance(name, str) or not name.strip() or name in doc.named_views:
+        raise ToolError("Choose a new, nonempty view name.")
+    if not vector(direction) or np.linalg.norm(direction) < 1e-9 or not doc.state.parts:
+        raise ToolError("Provide a nonzero direction in a studio containing parts.")
+    matrix = rotation(direction)
+    bounds = np.array([K.bbox(p.shape) for p in doc.state.parts.values()])
+    low, high = bounds[:,0].min(axis=0), bounds[:,1].max(axis=0)
+    doc.named_views[name] = dict(target=((low+high)/2).tolist(), R=matrix.tolist(),
+                                 scale=float(np.linalg.norm(high-low)/SIZE), perspective=False)
+    doc.dirty = True
+    return dict(name=name, revision=verification.revision(doc))
+
+
+def rasterize(triangles, matrix, colors):
+    screen = triangles @ matrix.T
     bounds = screen.reshape(-1, 3)
     span = np.ptp(bounds[:, :2], axis=0).max()
     if not np.isfinite(screen).all() or span <= 0:
@@ -52,15 +71,21 @@ def rasterize(triangles, view, colors):
 def render(doc, part_ids, view, filename):
     path = files.workspace_file(filename, {".png"})
     ids = verification.strings(part_ids, "part IDs")
-    if len(ids) > 16 or set(ids) - doc.state.parts.keys() or not isinstance(view, str) or view not in VIEWS:
+    if len(ids) > 16 or set(ids) - doc.state.parts.keys() or not isinstance(view, str):
         raise ToolError("Choose a supported view and up to 16 current parts.")
+    if view.startswith("named:") and view[6:] in doc.named_views:
+        matrix = np.asarray(doc.named_views[view[6:]]["R"], float)
+    elif view in VIEWS:
+        matrix = rotation(VIEWS[view])
+    else:
+        raise ToolError("Choose front, top, right, isometric or named:NAME.")
     meshes = [K.tessellate(BRepBuilderAPI_Copy(doc.state.parts[pid].shape).Shape()) for pid in ids]
     if not 0 < sum(len(m.tris) for m in meshes) <= 30000:
         raise ToolError("Unsupported preview. Select between 1 and 30000 triangles.")
     # Distinguish flush parts even when adjacent faces have identical normals.
     palette = np.array([[63, 135, 192], [105, 197, 192], [235, 171, 83], [166, 135, 200]])
     colors = np.repeat(palette[np.arange(len(ids)) % len(palette)], [len(m.tris) for m in meshes], axis=0)
-    image = rasterize(np.concatenate([m.verts[m.tris] for m in meshes]), view, colors)
+    image = rasterize(np.concatenate([m.verts[m.tris] for m in meshes]), matrix, colors)
     def write(target):
         if not image.save(str(target), "PNG"):
             raise ToolError("PNG encoding unavailable.")

@@ -310,6 +310,8 @@ cut a specific part. Pass the current `document_id`, `if_revision` and a
 ```
 
 Two to six sections at increasing or decreasing offsets make a loft.
+For a loft, use `normal_start` or `normal_end` to leave a section
+perpendicular to its plane when the host supports end conditions.
 One section needs a positive `depth_mm` and accepts `reverse: true`.
 For `add` or `remove`, include the target `part_id` inside the profile.
 A missed extrusion cut fails before FreeShape can try the other direction.
@@ -329,6 +331,79 @@ and circular centres in studio coordinates. Two parts also return
 `outline_gap_mm`, the minimum distance between their outlines in this
 slice. Nested outlines can enclose overlapping material. Check which
 side contains material before interpreting this as clearance.
+
+## Manufacturing and simulation
+
+Discover tools on the running host through GABS. FreeShape 3.2 supports the
+workflows below. Older releases expose the operations they support.
+Use the active studio's `document_id` for each call.
+
+### Frames
+
+> Draw a 400 × 300 mm rectangle on the Front plane. Build a frame along it
+> from 40 × 40 × 3 mm square hollow sections with mitred corners.
+> Show me the cut list and an isometric preview.
+
+Use `frame/catalog` to find families and sizes. Pass the rectangle's sketch ID,
+`family: "shs"`, `size: "40x40x3"` and `corner: "miter"` to `frame/create`.
+For an open path, use `sketch/path` with a plane and an ordered list of
+2D points in mm. The path uses fixed points. Each segment defines a member
+centreline. Check the actual stock lengths with `frame/cut_list`.
+
+Use `frame/trim` to cut one group against another. Get fresh IDs from
+`geometry/topology` after each edit. Select an inside corner edge for
+`frame/gusset` or a planar end face for `frame/end_cap`.
+
+### Patterns and fasteners
+
+Start with a sketch containing the seed geometry. Both `sketch/linear_pattern`
+and `sketch/circular_pattern` repeat all supported nonconstruction curves.
+The count includes the seed. Supply a step vector in mm for a row or a centre
+and optional sweep angle for a circle. To change the count later, get the
+pattern ID from `sketch/inspect` and call `sketch/resize_pattern`.
+
+Use `feature/fastener_holes` on a target part with sketch points or circle
+centres. Choose the ISO clearance size, fit and head recess. A hex or square
+nut pocket goes on the opposite side. A pocket clearance of 0.15 mm adds
+0.30 mm across the flats and 0.15 mm to the depth.
+
+For a modelled thread, use `geometry/topology` to find the cylindrical face
+of a shaft or tap drill bore. Pass its face ID, part ID and ISO size to
+`feature/thread`. The available options include handedness and length.
+On hosts with thread presets, you can also set fit, lead-in and starts.
+
+### Stress and heat
+
+Select disjoint sets of fixed and loaded faces from `geometry/topology`.
+Choose a material from the tool schema. Both tools analyse one valid solid
+in a separate FreeShape solver process. The result includes the source
+revision. If it differs from the active revision, refresh the face IDs
+and repeat the analysis.
+
+- `simulation/stress` applies a total force vector in newtons across the
+  loaded faces. It reports maximum displacement in mm, maximum von Mises
+  stress in MPa and a safety factor. The linear isotropic model cannot
+  account for weaker bonds between print layers.
+- `simulation/heat` applies total power in watts to the loaded faces.
+  Fixed faces stay at the specified temperature in °C. All other faces
+  are insulated. The result includes minimum, maximum and mean heated
+  face temperatures.
+
+The solver uses FreeShape's default mesh unless you give `mesh_size_mm`.
+A run times out after 60 seconds. Compare results at different mesh sizes
+before drawing conclusions about local peaks.
+
+### Imported meshes and views
+
+Use `exchange/import_stl` with an STL filename in the bridge directory.
+Check each body's solid count. A mesh with missing triangles can produce
+a surface. Imported geometry retains its facets and has no sketch history.
+
+Use `view/save` with a new name and a direction from the model toward the
+viewer. Save the document to keep the view. List names with `view/list`.
+For `geometry/preview`, set `view` to `named:Oblique` for a view named
+Oblique. The preview fits the selected parts to the image and uses the
+saved orientation with orthographic projection.
 
 ## Circles and cuts
 

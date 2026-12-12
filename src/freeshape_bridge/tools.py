@@ -9,7 +9,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, batch, checked, clearance, drawings, files, geometry, outcomes, plugin_features, polygons, preview, project_script, sheets, studios, topology, trials, versions, verification
+from . import analysis, manufacturing, assemblies, batch, checked, clearance, drawings, files, geometry, outcomes, plugin_features, polygons, preview, project_script, sheets, studios, topology, trials, versions, verification
 
 
 def _schema(**properties):
@@ -89,14 +89,16 @@ def _require_idle(window):
         raise ToolError("Finish the current FreeShape edit first.")
 
 
-def _add_feature(doc, kind, /, *, validate_state=None, **params):
+def _add_feature(doc, kind, /, *, validate_state=None, expected_regions=1, **params):
     feature = doc.make_feature(kind)
     feature["params"].update(params)
     index = doc.insert_index()
     state, error = doc.preview(feature, index)
     if error:
         raise ToolError(error)
-    if kind == "sketch" and len(state.sketches[feature["id"]].regions) != 1:
+    if kind == "sketch" and len(state.sketches[feature["id"]].regions) != expected_regions:
+        if expected_regions == 0:
+            raise ToolError("The path must not enclose a region.")
         raise ToolError("The sketch must produce one closed region.")
     if validate_state is not None:
         validate_state(state)
@@ -377,13 +379,21 @@ def register_tools(server, window, dispatch, host=None):
 
         server.register_tool(Tool(name, description, schema, run))
 
+    manufacturing.register(query_tool)
+    analysis.register(server, window, dispatch)
+    query_tool("view/save", "Save an orthographic direction as a new named view in the studio. "
+               "Direction points from the model to the viewer.", preview.save_view,
+               dict(name={"type":"string"}, direction=dict(type="array", minItems=3, maxItems=3,
+                                                           items={"type": "number"})))
+    query_tool("view/list", "List saved camera names for geometry/preview.", lambda doc: dict(
+        names=list(doc.named_views)), {})
     vector = dict(type="array", minItems=3, maxItems=3, items={"type": "number"})
     text = {"type": "string"}
     number = {"type": "number"}
-    query_tool("geometry/preview", "Write a new 512 px orthographic PNG in the studio workspace. "
+    query_tool("geometry/preview", "Write a fitted orthographic PNG. Use front, right, top, isometric or named:NAME. "
                "Select fewer parts if the mesh is too large.", preview.render,
                dict(part_ids=dict(type="array", minItems=1, maxItems=16, items=text),
-                    view={"enum": list(preview.VIEWS)}, filename=text))
+                    view=text, filename=text))
     query_tool("geometry/topology", "Filter current faces or edges in studio mm. Repeat with cursor for more. "
                "Refresh after edits and select explicit edge IDs.",
                topology.query, dict(part_id=text, kind={"enum": ["faces", "edges"]}),

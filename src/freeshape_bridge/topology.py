@@ -147,6 +147,9 @@ def sketch(doc, sketch_id):
         return dict(data, reason="Check rollback, suppression, the sketch plane and driving expressions.")
     model = Sketch.from_dict(result.sketch.to_dict())
     model.solve()
+    data["patterns"] = [dict(pattern_id=i, kind=e["pattern"].get("kind", "linear"),
+                             count=e["pattern"]["count"]) for i, e in model.entities.items()
+                        if isinstance(e.get("pattern"), dict)]
     expressions = {c["id"]: c["expr"] for c in model.constraints if c.get("expr")}
     names = {name for expr in expressions.values() for name in var_names(expr)}
     variables = [f["id"] for f in doc.features if f["type"] == "variable"

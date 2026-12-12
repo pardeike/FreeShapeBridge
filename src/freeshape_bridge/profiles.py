@@ -14,11 +14,14 @@ def schema():
     circle = dict(point, diameter_mm=length)
     box = dict(point, width_mm=length, height_mm=length, radius_mm=dict(type="number", minimum=0))
     section = {"oneOf": [object_schema(circle, circle), object_schema(box, box)]}
+    options = {}
+    if "start_cond" in F.default_params("loft"):
+        options = dict(normal_start={"type": "boolean"}, normal_end={"type": "boolean"})
     return object_schema(dict(plane={"enum": ["Top", "Front", "Right"]},
                               operation={"enum": ["new", "add", "remove"]},
                               part_id={"type": "string", "minLength": 1},
                               sections=dict(type="array", minItems=1, maxItems=6, items=section),
-                              depth_mm=length, reverse={"type": "boolean"}),
+                              depth_mm=length, reverse={"type": "boolean"}, **options),
                          ["plane", "operation", "sections"])
 
 
@@ -36,6 +39,9 @@ def validate(spec):
     rows = spec.get("sections")
     if not isinstance(rows, list) or not 1 <= len(rows) <= 6:
         raise ToolError("Provide 1 to 6 sections.")
+    for key in ("normal_start", "normal_end"):
+        if key in spec and (len(rows) == 1 or type(spec[key]) is not bool):
+            raise ToolError("Normal end conditions require a loft and boolean flags.")
     if len(rows) == 1:
         if "depth_mm" not in spec or type(spec.get("reverse", False)) is not bool:
             raise ToolError("One section needs depth_mm and accepts an optional reverse flag.")
@@ -164,6 +170,9 @@ def build(doc, profile):
                                  flip=profile.get("reverse", False), **params)
     else:
         profiles = [dict(kind="region", ref=ref) for ref in refs]
+        for end in ("start", "end"):
+            if profile.get("normal_" + end):
+                params[end + "_cond"] = "normal"
         fid = tools._add_feature(doc, "loft", profiles=profiles, **params)
     if not target:
         created = set(doc.state.parts) - existing

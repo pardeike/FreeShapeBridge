@@ -74,6 +74,13 @@ grew from 56 tools and 2,339 bytes to 66 tools and 2,719 bytes.
 
 ## What the tests prove
 
+- [Manufacturing workflows](../tests/manufacturing_workflow.py) exercise
+  frame joints, cut lists, sketch patterns, a nut pocket, an M6 thread,
+  STL import and a saved view through GABS. A 40 × 10 × 10 mm steel bar
+  checks axial displacement under 100 N and the steady temperature rise
+  under 1 W against analytical values. These checks cover simple load
+  cases and do not establish accuracy on arbitrary meshes.
+
 - [Three headless designs](../tests/profile_designs.py) use GABS to save
   native studios, restart the worker and edit one variable per file.
   A housing grows from 80 to 84 mm with 0.30 mm clearance on each side.
