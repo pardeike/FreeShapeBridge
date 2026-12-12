@@ -40,15 +40,28 @@ def build():
     return dict(base=base, rim=rim, lid=lid), variable
 
 
-def test_enclosure(tmp_path):
+def verify(assembly, ids, expected, gap):
+    report = clearance.check(assembly, ids, assemblies.revision(assembly), .2)
+    assert not report["truncated"]
+    lower, fit, upper = report["pairs"]
+    assert lower["classification"] == upper["classification"] == "contact"
+    assert fit["instance_ids"] == [ids[0], ids[2]]
+    assert fit["classification"] == expected
+    assert fit["gap_mm"] == pytest.approx(gap)
+    return fit
+
+
+def resolver(studios):
+    def resolve(source):
+        return studios[source["relpath"].split(".")[0]].state.parts[source["part"]]
+    return resolve
+
+
+def save_enclosure(tmp_path):
     studios, variable = build()
     base = studios["base"]
     assembly = AssemblyDoc()
-
-    def resolve(source):
-        return studios[source["relpath"].split(".")[0]].state.parts[source["part"]]
-
-    assembly.resolver = resolve
+    assembly.resolver = resolver(studios)
     ids = []
     for name, z in (("base", 0), ("rim", 2), ("lid", 10)):
         doc = studios[name]
@@ -57,17 +70,7 @@ def test_enclosure(tmp_path):
         source = dict(kind="studio", uid=doc.uid, part=pid, path=str(path), relpath=path.name)
         ids.append(assembly.insert(source, T=translation([0, 0, z])))
 
-    def verify(expected, gap):
-        report = clearance.check(assembly, ids, assemblies.revision(assembly), .2)
-        assert not report["truncated"]
-        lower, fit, upper = report["pairs"]
-        assert lower["classification"] == upper["classification"] == "contact"
-        assert fit["instance_ids"] == [ids[0], ids[2]]
-        assert fit["classification"] == expected
-        assert fit["gap_mm"] == pytest.approx(gap)
-        return fit
-
-    assert verify("overlap", 0)["common_mm3"] == pytest.approx(8*pi)
+    assert verify(assembly, ids, "overlap", 0)["common_mm3"] == pytest.approx(8*pi)
     for name, radius in (("base", 2), ("lid", 2.25)):
         doc = studios[name]
         faces = topology.query(doc, next(iter(doc.state.parts)), kind="faces", surface="cylinder",
@@ -77,18 +80,25 @@ def test_enclosure(tmp_path):
         document_id=base.uid, if_revision=verification.revision(base), operation="feature/set_variable",
         args=dict(feature_id=variable, expression="10.75 mm"), expect=dict(volume_mm3=1600+140*pi)))
     assembly.refresh()
-    verify("clear", .25)
+    verify(assembly, ids, "clear", .25)
     for name, doc in studios.items():
         doc.save(str(tmp_path / f"{name}.fshape"))
     path = str(tmp_path / "enclosure.fasm")
     assembly.save(path)
-    studios = {name: Document.load(str(tmp_path / f"{name}.fshape")) for name in studios}
-    assembly = AssemblyDoc.load(path, resolver=resolve)
-    verify("clear", .25)
+    return variable
+
+
+def test_enclosure(tmp_path):
+    variable = save_enclosure(tmp_path)
+    path = str(tmp_path / "enclosure.fasm")
+    studios = {name: Document.load(str(tmp_path / f"{name}.fshape")) for name in ("base", "rim", "lid")}
+    assembly = AssemblyDoc.load(path, resolver=resolver(studios))
+    ids = [row["id"] for row in assembly.instances]
+    verify(assembly, ids, "clear", .25)
     base = studios["base"]
     feature = base.feature(variable).copy()
     feature["params"] = dict(feature["params"], expr="10.9 mm")
     base.replace_feature(feature)
     assert verification.measure(base)["volume_mm3"] == pytest.approx(1600+142.4*pi)
     assembly.refresh()
-    verify("insufficient_gap", .1)
+    verify(assembly, ids, "insufficient_gap", .1)

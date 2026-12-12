@@ -85,3 +85,6 @@ grew from 56 tools and 2,339 bytes to 66 tools and 2,719 bytes.
   One variable change leaves 0.25 mm clearance. After saving and reloading,
   a native parameter edit reduces the gap to 0.10 mm, below the 0.20 mm target.
   The test uses FreeShape's document API for this edit. It does not drive a GUI.
+  The 2.7 managed MCP test also opens the saved assembly in FreeShape,
+  recreates the collision and corrects it through the linked studio.
+  Both intended rim contacts remain intact.

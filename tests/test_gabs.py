@@ -680,6 +680,8 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
                 "volume_mm3"] == pytest.approx(4752)
             _verify_phone_stand(tool, rpc, tmp_path)
             _verify_script_saved_links(tool, rpc, tmp_path, portable_assembly, portable_script)
+            if getattr(host_plugins, "API_VERSION", 1) >= 2:
+                _verify_enclosure(tool, tmp_path)
             assert settings.is_file(), "FreeShape settings escaped isolation"
         finally:
             if gabs.poll() is None:
@@ -894,3 +896,32 @@ def _verify_mesh(mesh, expected_volume):
         volume += np.dot(a, np.cross(b, c)) / 6
     assert all(n == edges[b, a] == 1 for (a, b), n in edges.items())
     assert volume == pytest.approx(expected_volume, abs=.001)
+
+
+def _verify_enclosure(tool, tmp_path):
+    from test_enclosure import save_enclosure
+
+    variable = save_enclosure(tmp_path)
+    assembly = tool("freeshape_assembly_open", filename="enclosure.fasm")
+    assert not assembly["errors"] and len(assembly["instances"]) == 3
+
+    def check(expected):
+        report = tool("freeshape_assembly_clearance", document_id=assembly["document_id"],
+                      revision=assembly["revision"], clearance_mm=.2,
+                      instance_ids=[i["id"] for i in assembly["instances"]])
+        lower, fit, upper = report["pairs"]
+        assert lower["classification"] == upper["classification"] == "contact"
+        assert fit["classification"] == expected
+        assert fit["gap_mm"] == pytest.approx(.25 if expected == "clear" else 0)
+        assert fit["common_mm3"] == pytest.approx(0 if expected == "clear" else 8*pi)
+
+    check("clear")
+    for height, expected in [(11.5, "overlap"), (10.75, "clear")]:
+        base = tool("freeshape_document_open_studio", filename="base.fshape")
+        tool("freeshape_document_apply", document_id=base["document_id"], if_revision=base["revision"],
+             operation="feature/set_variable", args=dict(feature_id=variable, expression=f"{height} mm"),
+             expect=dict(volume_mm3=1600+16*pi*(height-2)))
+        previous = assembly["revision"]
+        assembly = tool("freeshape_assembly_open", filename="enclosure.fasm")
+        assert assembly["revision"] != previous
+        check(expected)
