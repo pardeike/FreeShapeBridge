@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, trials, versions, verification
+from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, topology, trials, versions, verification
 
 
 def _schema(**properties):
@@ -361,6 +361,37 @@ def register_tools(server, window, dispatch, host=None):
         "Check each case for failed features before applying a change.",
         trials.schema(), lambda args: dispatch(lambda: trials.probe(window, args)),
     ))
+
+    def query_tool(name, description, handler, required, optional=None, select=_document):
+        properties = {"document_id": {"type": "string"}, **required}
+        schema = _schema(**properties)
+        schema["properties"].update(optional or {})
+
+        def run(args):
+            if not set(schema["required"]) <= args.keys() <= schema["properties"].keys():
+                raise ToolError("Check required and optional arguments in the tool schema.")
+
+            def on_main_thread():
+                doc = select(window)
+                _require_edit(window, doc, args["document_id"])
+                return handler(doc, **{k: v for k, v in args.items() if k != "document_id"})
+
+            return dispatch(on_main_thread)
+
+        server.register_tool(Tool(name, description, schema, run))
+
+    vector = dict(type="array", minItems=3, maxItems=3, items={"type": "number"})
+    text = {"type": "string"}
+    number = {"type": "number"}
+    query_tool("geometry/topology", "Filter current faces or edges in studio mm. Repeat with cursor for more. "
+               "Refresh after edits and select explicit edge IDs.",
+               topology.query, dict(part_id=text, kind={"enum": ["faces", "edges"]}),
+               dict(surface=text, parallel=vector, radius_mm=number, tolerance_mm=number,
+                    length_mm=number, cursor=text, limit={"type": "integer", "minimum": 1, "maximum": 100}))
+    query_tool("geometry/passage", "Check a cylindrical clearance in studio mm. Span both ends of a hole.",
+               topology.passage, dict(part_id=text, start_mm=vector, end_mm=vector, radius_mm=number))
+    query_tool("sketch/inspect", "Check sketch constraints, regions in mm² and driving expressions.",
+               topology.sketch, dict(sketch_id=text))
 
     measure_schema = _schema(document_id={"type": "string"})
     measure_schema["properties"].update(

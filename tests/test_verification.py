@@ -217,3 +217,36 @@ def test_probe_validates_all_cases_and_skips_extensions(monkeypatch):
         unsupported = trials.probe(window, dict(args, if_revision=V.revision(doc)))
         assert all("UNSUPPORTED" in row["reason"] for row in unsupported["cases"])
         doc.features.pop()
+
+
+def test_hole_positions_passage_and_paging(block):
+    from math import pi
+    from freeshape_bridge import topology
+    window, _, pid = block
+    doc = window.doc
+    points = [(6, 6), (34, 6), (6, 14), (34, 14)]
+    for x, y in points:
+        sid = tools._circle(doc, "Top", x, y, 4)["feature_id"]
+        tools._through_hole(doc, sid, 4)
+    baseline = V.measure(doc)
+    assert baseline["volume_mm3"] == pytest.approx(8000 - 160*pi)
+    options = dict(part_id=pid, kind="faces", surface="cylinder", parallel=[0, 0, 1],
+                   radius_mm=2, tolerance_mm=.01, limit=2)
+    first = topology.query(doc, **options)
+    assert first["truncated"] and first["total"] == 4
+    second = topology.query(doc, **options, cursor=first["cursor"])
+    assert not second["truncated"]
+    faces = first["items"] + second["items"]
+    assert sorted(tuple(f["axis_point_mm"][:2]) for f in faces) == sorted(points)
+    for x,y in points:
+        assert topology.passage(doc, pid, [x, y, -1], [x, y, 11], 1.99)["clear"]
+    assert not topology.passage(doc, pid, [15, 10, -1], [15, 10, 11], 1)["clear"]
+    assert topology.sketch(doc, sid)["degrees_of_freedom"] == 0
+    doc.undo()
+    doc.undo()
+    sid = tools._circle(doc, "Top", 32, 14, 4)["feature_id"]
+    tools._through_hole(doc, sid, 4)
+    assert V.measure(doc)["volume_mm3"] == pytest.approx(baseline["volume_mm3"])
+    assert not topology.passage(doc, pid, [34, 14, -1], [34, 14, 11], 1)["clear"]
+    with pytest.raises(ToolError, match="STALE"):
+        topology.query(doc, **options, cursor=first["cursor"])

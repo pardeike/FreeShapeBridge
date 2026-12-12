@@ -172,6 +172,11 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             new_part = next(part for part in extrusion["parts"]
                             if part["id"] not in {part["id"] for part in updated["parts"]})
             assert new_part["volume_mm3"] == pytest.approx(1600)
+            topology = tool("freeshape_geometry_topology", document_id=document_id,
+                            part_id=new_part["id"], kind="faces", surface="plane", parallel=[0, 0, 1])
+            assert topology["total"] == 2 and not topology["truncated"]
+            diagnosis = tool("freeshape_sketch_inspect", document_id=document_id, sketch_id=rectangle["feature_id"])
+            assert diagnosis["degrees_of_freedom"] == 0 and diagnosis["region_count"] == 1
             sweep = tool("freeshape_configuration_probe", document_id=document_id,
                          if_revision=extrusion["revision"], cases=[
                              dict(name=str(depth), overrides={variable["feature_id"]: str(depth)},

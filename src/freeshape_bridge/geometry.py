@@ -5,6 +5,8 @@ from uuid import uuid4
 from freeshape import features as F, kernel as K
 from lib_gab import ToolError
 
+from .verification import revision
+
 
 def _part(doc, part_id):
     part = doc.state.parts.get(part_id) if isinstance(part_id, str) else None
@@ -15,11 +17,11 @@ def _part(doc, part_id):
     return part
 
 
-def list_edges(doc, part_id):
+def list_edges(doc, part_id, *, selection_id=None):
     part = _part(doc, part_id)
     if F.is_compound_part(part) or len(K.solids(part.shape)) != 1:
         raise ToolError("Select a part with a single solid.")
-    selection_id = uuid4().hex
+    selection_id = selection_id or uuid4().hex
     seams = K.seam_edge_indices(part.shape)
     selected = {}
     result = []
@@ -39,10 +41,11 @@ def list_edges(doc, part_id):
         if "p0" in info:
             item["endpoints_mm"] = [info["p0"], info["p1"]]
         if "r" in info:
+            item["axis"] = info["axis"]
             item["radius_mm"] = info["r"]
             item["circle_centre_mm"] = info["center"]
         result.append(item)
-    doc._bridge_edge_selection = (part.id, part.shape, doc.active_config(), selected)
+    doc._bridge_edge_selection = (part.id, part.shape, revision(doc), selected)
     return {"part_id": part.id, "edges": result}
 
 
@@ -54,7 +57,7 @@ def edge_references(doc, part_id, edge_ids):
         raise ToolError("Provide one or more distinct edge IDs from the current selection.")
     selection = getattr(doc, "_bridge_edge_selection", None)
     if (selection is None or selection[0] != part.id or selection[1] is not part.shape
-            or selection[2] != doc.active_config() or set(edge_ids) - selection[3].keys()):
+            or selection[2] != revision(doc) or set(edge_ids) - selection[3].keys()):
         raise ToolError("The edge selection changed. List the part's edges again.")
     refs = []
     for edge_id in edge_ids:
