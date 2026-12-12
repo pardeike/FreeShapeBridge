@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, versions, verification
+from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, trials, versions, verification
 
 
 def _schema(**properties):
@@ -354,6 +354,12 @@ def register_tools(server, window, dispatch, host=None):
         "document/apply", "Check one studio edit before commit. Use current revision, mm and mm³. "
         "On failure inspect the mutation status before retrying.",
         checked.schema(), lambda args: dispatch(lambda: checked.apply(window, args)),
+    ))
+
+    server.register_tool(Tool(
+        "configuration/probe", "Test up to 16 sets of variable expressions by feature ID on isolated copies. "
+        "Check each case for failed features before applying a change.",
+        trials.schema(), lambda args: dispatch(lambda: trials.probe(window, args)),
     ))
 
     measure_schema = _schema(document_id={"type": "string"})

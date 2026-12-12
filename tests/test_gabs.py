@@ -172,6 +172,14 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             new_part = next(part for part in extrusion["parts"]
                             if part["id"] not in {part["id"] for part in updated["parts"]})
             assert new_part["volume_mm3"] == pytest.approx(1600)
+            sweep = tool("freeshape_configuration_probe", document_id=document_id,
+                         if_revision=extrusion["revision"], cases=[
+                             dict(name=str(depth), overrides={variable["feature_id"]: str(depth)},
+                                  expect={"parts": [{"part_id": new_part["id"], "volume_mm3": depth*200}]})
+                             for depth in (8, 10, 12)])
+            assert sweep["all_passed"], sweep
+            assert tool("freeshape_document_inspect") == {k: v for k, v in extrusion.items()
+                                                         if k != "feature_id"}
             resized = tool("freeshape_feature_set_variable", document_id=document_id,
                            feature_id=variable["feature_id"], expression="16 mm")
             assert not resized["errors"]

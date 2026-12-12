@@ -158,3 +158,62 @@ def test_checked_variable_rejects_broken_downstream():
     with pytest.raises(ToolError, match="REBUILD_FAILED"):
         checked.apply(window, args)
     assert V.revision(doc) == args["if_revision"]
+
+
+def test_probe_isolation_and_order(tmp_path):
+    from freeshape_bridge import trials
+    doc = Document()
+    window = SimpleNamespace(doc=doc, mode="idle")
+    variable = tools._variable(doc, "height", "10 mm")
+    sketch = tools._rectangle(doc, "Top", 40, 20)
+    tools._extrusion(doc, sketch["feature_id"], "#height")
+    doc.save(str(tmp_path / "source.fshape"))
+    tools._variable(doc, "spare", "3 mm")
+    doc.undo()
+
+    def snapshot():
+        return (doc._snapshot(), V.revision(doc), list(doc._undo), list(doc._redo),
+                doc.dirty, dict(doc._cache), list(doc.versions), (tmp_path / "source.fshape").read_bytes())
+
+    before = snapshot()
+    cases = [dict(name=str(n), overrides={variable["feature_id"]: str(n)},
+                  expect={"volume_mm3": n * 800}) for n in (8, 10, 12)]
+    cases.insert(1, dict(name="bad", overrides={variable["feature_id"]: "#missing"}))
+    cases.insert(3, dict(name="zero", overrides={variable["feature_id"]: "0 mm"}))
+    args = dict(document_id=doc.uid, if_revision=V.revision(doc), cases=cases)
+    result = trials.probe(window, args)
+    assert not result["all_passed"]
+    assert [row["passed"] for row in result["cases"]] == [True, False, True, False, True]
+    assert [row["measurements"]["volume_mm3"] for row in result["cases"] if row["passed"]] == pytest.approx([6400,8000,9600])
+    assert snapshot() == before
+    reverse = trials.probe(window, dict(args, cases=cases[::-1]))
+    assert reverse["cases"][::-1] == result["cases"]
+    assert snapshot() == before
+    with pytest.raises(ToolError, match="CANCELLED"):
+        trials.probe(window, args, cancelled=lambda: True)
+    assert snapshot() == before
+
+
+def test_probe_validates_all_cases_and_skips_extensions(monkeypatch):
+    from freeshape_bridge import trials
+    doc = Document()
+    window = SimpleNamespace(doc=doc, mode="idle")
+    a = tools._variable(doc, "a", "10 mm")["feature_id"]
+    b = tools._variable(doc, "b", "#a * 2")["feature_id"]
+    doc.set_configs([dict(name="normal"), dict(name="fixed", vars={"a": "2 mm"})])
+    case = dict(name="both", overrides={a: "3 mm", b: "#a * 4"})
+    args = dict(document_id=doc.uid, if_revision=V.revision(doc),
+                cases=[case, dict(case, name="conflict", configuration="fixed")])
+    good, conflict = trials.probe(window, args)["cases"]
+    assert good["variables"] == {"a": 3, "b": 12}
+    assert not conflict["passed"] and "Conflicting" in conflict["reason"]
+    assert doc.active_config() == "normal" and doc.state.vars["b"] == 20
+    with monkeypatch.context() as patch:
+        patch.setattr(trials, "run_case", lambda *args: pytest.fail("ran invalid envelope"))
+        with pytest.raises(ToolError):
+            trials.probe(window, dict(args, cases=[case, case]))
+    for kind in ("plugin:unknown", "derived"):
+        doc.features.append(dict(type=kind, id="F99", params={}))
+        unsupported = trials.probe(window, dict(args, if_revision=V.revision(doc)))
+        assert all("UNSUPPORTED" in row["reason"] for row in unsupported["cases"])
+        doc.features.pop()
