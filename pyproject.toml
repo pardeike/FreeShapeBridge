@@ -10,7 +10,7 @@ requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["lib-gab>=0.1,<0.2", "freeshape>=2.6,<2.8"]
+dependencies = ["lib-gab>=0.1,<0.2", "freeshape>=2.6,<3.3"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]

@@ -76,7 +76,7 @@ request, keep slash names for operations.
 
 This example uses the Python `tool(name, **arguments)` helper in
 [the managed test](../tests/test_gabs.py). It calls MCP and decodes the result.
-Start FreeShape 2.7 through GABS with a writable bridge directory and unused filenames.
+Start FreeShape 2.7 or later through GABS with a writable bridge directory and unused filenames.
 On 2.6, start with an empty studio and omit `freeshape_document_new` and `freeshape_document_save_new`.
 
 ```python
@@ -232,7 +232,7 @@ with `document/save_new` or `assembly/save_new`. These tools return the disk
 revision for subsequent saves and reject an existing filename. Save linked
 Part Studios before saving an assembly.
 
-The bridge uses the host lifecycle in FreeShape 2.7. This stops the
+The bridge uses the host lifecycle in FreeShape 2.7 and later. This stops the
 listener and disconnects its clients when FreeShape reloads plugins or
 closes. FreeShape 2.6 uses the legacy startup path.
 
@@ -291,7 +291,7 @@ GABS launch environment. File tools use filenames in that directory.
 - Save a Part Studio to its existing backing file with `document/save`.
   Pass the filename and disk revision from `document/backing_file`. If the
   file changed, check it before trying again. For a new document, use
-  `document/save_new` on FreeShape 2.7 or Save As in FreeShape.
+  `document/save_new` on FreeShape 2.7 or later. You can also use Save As in FreeShape.
 - Export a part by ID with `exchange/export_part`. Choose a new `.step`,
   `.stp`, or `.stl` filename. Export publication requires a filesystem
   that supports hard links.

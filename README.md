@@ -25,8 +25,9 @@ of clearance. The lid still rested on the rim.
    [Python setup](docs/guide.md#install-with-python).
 3. Ask your agent to start FreeShape through GABS and make the part below.
 
-Use [FreeShape 2.7](https://github.com/richiewillmott/FreeShape/releases/tag/v2.7.0)
-for the walkthrough. FreeShape 2.6 also works with an existing Part Studio.
+Use [FreeShape 3.2](https://github.com/richiewillmott/FreeShape/releases/tag/v3.2.0)
+for the walkthrough. FreeShape 2.7 through 3.1 also support it.
+On 2.6, start with an empty Part Studio and save the model yourself.
 
 ### Set up FreeShape.exe on Windows
 
@@ -82,5 +83,12 @@ save the model again and export a new STL.
 
 If your agent can see GABS but cannot find FreeShape, ask it to run
 `games_list` and check that the configured ID is `freeshape`.
+
+## Get updates
+
+On [GitHub](https://github.com/pardeike/FreeShapeBridge), choose **Watch → Custom → Releases**.
+FreeShape shows the installed version under **Document → Plugins → Manage plugins**.
+To update the Windows bundle, close FreeShape and replace both `freeshape_gabs.py`
+and `freeshape_gabs_vendor` with the contents of the new ZIP.
 
 [Verify a design](docs/guide.md#verify-a-design-through-gabs) · [Setup and tool reference](docs/guide.md) · [MIT license](LICENSE)

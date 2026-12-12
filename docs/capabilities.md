@@ -4,7 +4,10 @@ The baseline uses FreeShapeBridge `fdbc7a5307912e293802c7f1294bca8a9f681402`,
 FreeShape 2.7.0 `dfa6ff88e3ff24eb82bc81364c92de28992dbc27`,
 lib-gab-python `ce72c9533e2e6ec8fa9f7a6a8d7cea8ae6486d3a` and
 the local GABS 1.1.3 binary `64ae31643dfe42e7a83bec595c951965e51a3fd6`.
-The bridge declares FreeShape 2.6 and 2.7 support. The tab API needs 2.7.
+The bridge supports FreeShape 2.6 through 3.2. Tab management requires 2.7 or later.
+The managed tests ran on macOS with 2.6.0, 2.7.0, 2.8.0, 2.8.1, 2.9.0,
+3.0.0, 3.1.0 and 3.2.0. This verifies the bridge workflows on those releases.
+See the [tool guide](guide.md) for the operations available to agents.
 
 | Baseline | Gap and approach | Test coverage |
 | --- | --- | --- |
