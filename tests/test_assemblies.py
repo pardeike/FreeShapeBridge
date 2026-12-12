@@ -85,3 +85,46 @@ def test_isolated_slide_carries_downstream_hinge_and_preserves_its_pose():
     doc.undo()
     for iid in ids:
         np.testing.assert_allclose(doc.T(iid), before[iid], atol=1e-8)
+
+
+def test_pair_clearance_and_rotation():
+    from freeshape_bridge import clearance, tools
+    from freeshape.assembly import rot_about
+
+    studio = Document()
+    sketch = tools._rectangle(studio, "Top", 10, 10)
+    tools._extrusion(studio, sketch["feature_id"], 10)
+    part = next(iter(studio.state.parts.values()))
+    doc = AssemblyDoc()
+    doc.resolver = lambda source: part
+    ids = [doc.insert({"kind": "studio", "part": part.id}, T=translation([i*20, 0, 0])) for i in range(2)]
+    for x, expected, gap in [(9, "overlap", 0), (10, "contact", 0),
+                             (10.1, "insufficient_gap", .1), (10.3, "clear", .3)]:
+        doc.instance(ids[1])["T"] = translation([x, 0, 0]).tolist()
+        report = clearance.check(doc, ids, assemblies.revision(doc), .2)
+        pair, = report["pairs"]
+        assert pair["classification"] == expected
+        assert pair["gap_mm"] == pytest.approx(gap)
+        assert pair["common_mm3"] == pytest.approx(100 if x == 9 else 0)
+    asymmetric = Document()
+    sid = tools._rectangle(asymmetric, "Top", 5, 2)["feature_id"]
+    tools._extrusion(asymmetric, sid, 10)
+    doc.parts[ids[1]] = next(iter(asymmetric.state.parts.values()))
+    pose = translation([11, 0, 0]) @ rot_about(np.array([0.,0.,1.]), np.pi/2, np.zeros(3))
+    doc.instance(ids[1])["T"] = pose.tolist()
+    result = clearance.check(doc, ids, assemblies.revision(doc), .2)
+    assert result["pairs"][0]["common_mm3"] == pytest.approx(50)
+    assert not clearance.check(doc, ids, assemblies.revision(doc), .2, exclude=[ids])["pairs"]
+    doc.errors[ids[1]] = "unresolved"
+    assert clearance.check(doc, ids, assemblies.revision(doc), .2)["pairs"][0]["classification"] == "indeterminate"
+
+
+def test_clearance_samples_leave_pose_alone():
+    from freeshape_bridge import clearance
+    doc, ids, mates = chain()
+    before = doc._snapshot()
+    results = clearance.check(doc, ids, assemblies.revision(doc), .2,
+                              mate_id=mates[1], angles_degrees=[0, 45, 90], limit=2)
+    assert [row["angle_degrees"] for row in results["samples"]] == [0,45,90]
+    assert all(row["truncated"] for row in results["samples"])
+    assert doc._snapshot() == before

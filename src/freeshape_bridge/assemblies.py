@@ -184,7 +184,7 @@ def slide_isolated(doc, mate_id, distance_mm, revision):
     return _move_isolated(doc, mate, endpoints, lambda axis, sign: translation(axis["z"] * sign * distance_mm))
 
 
-def _move_isolated(doc, mate, endpoints, transform):
+def isolated_placements(doc, mate, endpoints, transform):
     a, b = endpoints
     mate_id = mate["id"]
     if doc.errors or doc.relations or doc.patterns or doc.subs:
@@ -219,7 +219,12 @@ def _move_isolated(doc, mate, endpoints, transform):
     # Swapping the moving side reverses the relative motion.
     axis = transform_frame(doc.T(a), frame_from_json(mate["a"]["frame"]))
     motion = transform(axis, sign)
-    placements = {iid: (motion @ doc.T(iid)).tolist() for iid in moving}
+    return {iid: (motion @ doc.T(iid)).tolist() for iid in moving}
+
+
+def _move_isolated(doc, mate, endpoints, transform):
+    placements = isolated_placements(doc, mate, endpoints, transform)
+    mate_id = mate["id"]
     doc.checkpoint()
     for iid, transform in placements.items():
         doc.instance(iid)["T"] = transform

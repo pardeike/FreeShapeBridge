@@ -11,7 +11,7 @@ from freeshape.document import Document
 from freeshape.sketch import ORIGIN, Sketch
 from lib_gab import Tool, ToolError
 
-from . import assemblies, checked, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, topology, trials, versions, verification
+from . import assemblies, checked, clearance, drawings, files, geometry, plugin_features, polygons, project_script, sheets, studios, topology, trials, versions, verification
 
 
 def _schema(**properties):
@@ -392,6 +392,16 @@ def register_tools(server, window, dispatch, host=None):
                topology.passage, dict(part_id=text, start_mm=vector, end_mm=vector, radius_mm=number))
     query_tool("sketch/inspect", "Check sketch constraints, regions in mm² and driving expressions.",
                topology.sketch, dict(sketch_id=text))
+
+    query_tool("assembly/clearance", "Measure gaps in mm and overlap in mm³ between instances. "
+               "Angles sample relative hinge poses only. Check truncated and indeterminate pairs.",
+               clearance.check, dict(instance_ids=dict(type="array", minItems=1, uniqueItems=True, items=text),
+                                     revision=text, clearance_mm=number),
+               dict(tolerance_mm=number, against_rest={"type": "boolean"},
+                    exclude=dict(type="array", items=dict(type="array", minItems=2, maxItems=2, items=text)),
+                    limit=dict(type="integer", minimum=1, maximum=64), mate_id=text,
+                    angles_degrees=dict(type="array", minItems=1, maxItems=12, items=number)),
+               select=assemblies.active)
 
     measure_schema = _schema(document_id={"type": "string"})
     measure_schema["properties"].update(

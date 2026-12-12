@@ -398,6 +398,11 @@ def test_gabs_launch_and_edit(tmp_path, monkeypatch):
             assert len(assembly["instances"]) == 3 and len(assembly["mates"]) == 2
             base = next(instance for instance in assembly["instances"] if instance["fixed"])
             asm_id = assembly["document_id"]
+            pairs = tool("freeshape_assembly_clearance", document_id=asm_id, revision=assembly["revision"],
+                         instance_ids=[base["id"]], against_rest=True, clearance_mm=.2)
+            assert len(pairs["pairs"]) == 2 and not pairs["truncated"]
+            assert all(p["classification"] != "indeterminate" for p in pairs["pairs"]), pairs
+            assert tool("freeshape_assembly_inspect") == assembly
             assembly_file = json.loads((tmp_path / "hinge.fasm").read_text(encoding="utf-8"))
             assembly_file["instances"][0]["source"].update(path="../outside.fshape", relpath="../outside.fshape")
             (tmp_path / "outside.fasm").write_text(json.dumps(assembly_file))
